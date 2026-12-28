@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   orderInventoryProductsByCategory,
+  parseInventoryIndex,
   parseQuantity,
   quantityAction,
 } from "./inventory";
@@ -79,6 +80,16 @@ describe("orderInventoryProductsByCategory", () => {
       "cleaning-1",
       "unassigned",
     ]);
+  });
+});
+
+describe("parseInventoryIndex", () => {
+  it("restores only an in-range integer index", () => {
+    expect(parseInventoryIndex("2", 3)).toBe(2);
+    expect(parseInventoryIndex(null, 3)).toBe(0);
+    expect(parseInventoryIndex("invalid", 3)).toBe(0);
+    expect(parseInventoryIndex("-1", 3)).toBe(0);
+    expect(parseInventoryIndex("3", 3)).toBe(0);
   });
 });
 

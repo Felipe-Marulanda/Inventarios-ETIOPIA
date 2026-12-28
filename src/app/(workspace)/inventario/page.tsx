@@ -196,6 +196,7 @@ async function InventoryContent({
         </nav>
       )}
       <InventoryCard
+        key={sessionId}
         sessionId={sessionId}
         products={inventoryProducts}
         groupedByCategory={area === "cocina"}

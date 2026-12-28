@@ -31,6 +31,16 @@ export function orderInventoryProductsByCategory<T extends CategorizedProduct>(
   });
 }
 
+export function parseInventoryIndex(
+  value: string | null,
+  productCount: number,
+): number {
+  const index = value === null ? 0 : Number(value);
+  return Number.isInteger(index) && index >= 0 && index < productCount
+    ? index
+    : 0;
+}
+
 export function parseQuantity(value: string): number {
   const normalized = value.trim().replace(",", ".");
   if (!normalized) return 0;

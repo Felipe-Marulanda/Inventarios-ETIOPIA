@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { parseQuantity } from "@/lib/inventory";
+import { parseInventoryIndex, parseQuantity } from "@/lib/inventory";
+
+const subscribeToHydration = () => () => {};
+const getHydratedSnapshot = () => true;
+const getServerHydratedSnapshot = () => false;
 
 export type InventoryProduct = {
   id: string;
@@ -25,10 +29,12 @@ export function InventoryCard({
   products,
   groupedByCategory = false,
 }: Props) {
-  const [index, setIndex] = useState(() => {
-    if (typeof window === "undefined") return 0;
-    return Number(localStorage.getItem(`inventory-index-${sessionId}`) || 0);
-  });
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    getHydratedSnapshot,
+    getServerHydratedSnapshot,
+  );
+  const [indexState, setIndexState] = useState(0);
   const [quantity, setQuantity] = useState("");
   const [action, setAction] = useState("Igual");
   const [novelty, setNovelty] = useState("");
@@ -38,6 +44,11 @@ export function InventoryCard({
   const [nextTurnNote, setNextTurnNote] = useState("");
   const [closed, setClosed] = useState(false);
 
+  const indexKey = `inventory-index-${sessionId}`;
+  const index =
+    hydrated && !closed
+      ? parseInventoryIndex(localStorage.getItem(indexKey), products.length)
+      : indexState;
   const product = products[index];
   const progress = useMemo(
     () => (products.length ? `${index + 1} de ${products.length}` : "0 de 0"),
@@ -56,12 +67,8 @@ export function InventoryCard({
     return `Grupo ${groups.indexOf(product.category) + 1} de ${groups.length} · ${productInGroup + 1} de ${productsInGroup.length} productos`;
   }, [groupedByCategory, product, products]);
 
-  useEffect(() => {
-    localStorage.setItem(`inventory-index-${sessionId}`, String(index));
-  }, [index, sessionId]);
-
-  async function save(nextAction = action) {
-    if (!product) return;
+  async function save(nextAction = action): Promise<boolean> {
+    if (!product) return false;
     setSaved(false);
     setError("");
 
@@ -84,15 +91,18 @@ export function InventoryCard({
         throw new Error(body.error || "No se pudo guardar.");
       }
       setSaved(true);
+      return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo guardar.");
+      return false;
     }
   }
 
   async function move(delta: number) {
-    await save();
+    if (!(await save())) return;
     const next = Math.max(0, Math.min(products.length - 1, index + delta));
-    setIndex(next);
+    setIndexState(next);
+    localStorage.setItem(indexKey, String(next));
     setQuantity("");
     setAction("Igual");
     setNovelty("");
@@ -107,7 +117,7 @@ export function InventoryCard({
   async function closeInventory() {
     setError("");
     try {
-      await save();
+      if (!(await save())) return;
       const response = await fetch("/api/inventory/close", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -121,8 +131,9 @@ export function InventoryCard({
         const body = await response.json();
         throw new Error(body.error || "No se pudo cerrar.");
       }
+      setIndexState(index);
       setClosed(true);
-      localStorage.removeItem(`inventory-index-${sessionId}`);
+      localStorage.removeItem(indexKey);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo cerrar.");
     }
@@ -141,6 +152,14 @@ export function InventoryCard({
       `Novedades: ${novelty || "Ninguna"}`,
       `Nota siguiente turno: ${nextTurnNote || "Ninguna"}`,
     ].join("\n");
+  }
+
+  if (!hydrated) {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-10 text-[var(--muted)]">
+        Retomando inventario…
+      </main>
+    );
   }
 
   if (!product) {
