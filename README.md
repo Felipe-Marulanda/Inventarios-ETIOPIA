@@ -2,6 +2,8 @@
 
 Aplicacion movil para inventarios diarios de cocina, bar y meseros. Construida con Next.js App Router, TypeScript, Tailwind, Supabase y Vercel.
 
+El inventario de cocina recorre Porcionado, Preparados, Fruver, Paquetes y Aseo y empaque, en ese orden. Dentro de cada grupo, respeta el orden de los productos.
+
 ## Instalacion local
 
 Requisitos: Node.js 20 o superior y una cuenta de Supabase.

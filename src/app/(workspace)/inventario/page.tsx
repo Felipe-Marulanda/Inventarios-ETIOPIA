@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { InventoryCard, type InventoryProduct } from "@/components/inventory-card";
+import { orderInventoryProductsByCategory } from "@/lib/inventory";
 
 function bogotaTurnDate() {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -84,13 +85,13 @@ async function InventoryContent({
   const [categoryResult, productResult] = await Promise.all([
     supabase
       .from("categories")
-      .select("id,name")
+      .select("id,name,sort_order")
       .eq("area", area)
       .eq("active", true)
       .order("sort_order"),
     supabase
       .from("products")
-      .select("id,name,minimum,unit,category_id,supplier")
+      .select("id,name,minimum,unit,category_id,supplier,sort_order")
       .eq("area", area)
       .eq("active", true)
       .order("sort_order"),
@@ -113,7 +114,11 @@ async function InventoryContent({
     (categories ?? []).map((category) => [category.id, category.name]),
   );
 
-  const inventoryProducts: InventoryProduct[] = (products ?? []).map(
+  const orderedProducts =
+    area === "cocina"
+      ? orderInventoryProductsByCategory(products ?? [], categories ?? [])
+      : products ?? [];
+  const inventoryProducts: InventoryProduct[] = orderedProducts.map(
     (product) => ({
       id: product.id,
       name: product.name,
@@ -193,6 +198,7 @@ async function InventoryContent({
       <InventoryCard
         sessionId={sessionId}
         products={inventoryProducts}
+        groupedByCategory={area === "cocina"}
       />
     </div>
   );

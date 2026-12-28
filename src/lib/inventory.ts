@@ -1,3 +1,36 @@
+type CategoryOrder = { id: string; sort_order: number };
+type CategorizedProduct = {
+  category_id: string | null;
+  name: string;
+  sort_order: number;
+};
+
+export function orderInventoryProductsByCategory<T extends CategorizedProduct>(
+  products: readonly T[],
+  categories: readonly CategoryOrder[],
+): T[] {
+  const categoryOrder = new Map(
+    categories.map((category) => [category.id, category.sort_order]),
+  );
+
+  return [...products].sort((a, b) => {
+    const aCategoryOrder =
+      a.category_id === null
+        ? Number.MAX_SAFE_INTEGER
+        : (categoryOrder.get(a.category_id) ?? Number.MAX_SAFE_INTEGER);
+    const bCategoryOrder =
+      b.category_id === null
+        ? Number.MAX_SAFE_INTEGER
+        : (categoryOrder.get(b.category_id) ?? Number.MAX_SAFE_INTEGER);
+
+    return (
+      aCategoryOrder - bCategoryOrder ||
+      a.sort_order - b.sort_order ||
+      a.name.localeCompare(b.name, "es")
+    );
+  });
+}
+
 export function parseQuantity(value: string): number {
   const normalized = value.trim().replace(",", ".");
   if (!normalized) return 0;

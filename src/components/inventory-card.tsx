@@ -17,9 +17,14 @@ export type InventoryProduct = {
 type Props = {
   sessionId: string;
   products: InventoryProduct[];
+  groupedByCategory?: boolean;
 };
 
-export function InventoryCard({ sessionId, products }: Props) {
+export function InventoryCard({
+  sessionId,
+  products,
+  groupedByCategory = false,
+}: Props) {
   const [index, setIndex] = useState(() => {
     if (typeof window === "undefined") return 0;
     return Number(localStorage.getItem(`inventory-index-${sessionId}`) || 0);
@@ -38,6 +43,18 @@ export function InventoryCard({ sessionId, products }: Props) {
     () => (products.length ? `${index + 1} de ${products.length}` : "0 de 0"),
     [index, products.length],
   );
+  const groupProgress = useMemo(() => {
+    if (!groupedByCategory || !product) return null;
+    const groups = [...new Set(products.map((item) => item.category))];
+    const productsInGroup = products.filter(
+      (item) => item.category === product.category,
+    );
+    const productInGroup = productsInGroup.findIndex(
+      (item) => item.id === product.id,
+    );
+
+    return `Grupo ${groups.indexOf(product.category) + 1} de ${groups.length} · ${productInGroup + 1} de ${productsInGroup.length} productos`;
+  }, [groupedByCategory, product, products]);
 
   useEffect(() => {
     localStorage.setItem(`inventory-index-${sessionId}`, String(index));
@@ -145,12 +162,23 @@ export function InventoryCard({ sessionId, products }: Props) {
     <main className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-5xl flex-col px-1 py-3 sm:px-2">
       <header className="flex items-center justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--brand)]">
+          <p
+            className={`font-bold text-[var(--brand)] ${
+              groupedByCategory
+                ? "text-sm"
+                : "text-xs uppercase tracking-[0.16em]"
+            }`}
+          >
             {product.category}
           </p>
           <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
-            Producto {progress}
+            {groupProgress ?? `Producto ${progress}`}
           </p>
+          {groupedByCategory && (
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              Producto {progress} del inventario
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <span
