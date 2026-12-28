@@ -138,15 +138,44 @@ export default function AdminPage() {
                 </p>
               </div>
               {user.role !== "admin" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void manage(user.active ? "deactivate" : "activate", user.id)
-                  }
-                  className="min-h-11 rounded-xl border border-[var(--line)] px-3 text-sm font-bold"
-                >
-                  {user.active ? "Desactivar" : "Activar"}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        user.active &&
+                        !window.confirm(`¿Desactivar a ${user.name}?`)
+                      ) {
+                        return;
+                      }
+                      void manage(
+                        user.active ? "deactivate" : "activate",
+                        user.id,
+                      );
+                    }}
+                    className="min-h-11 rounded-xl border border-[var(--line)] px-3 text-sm font-bold"
+                  >
+                    {user.active ? "Desactivar" : "Activar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        !password ||
+                        !window.confirm(`¿Restablecer la contraseña de ${user.name}?`)
+                      ) {
+                        setError(
+                          "Escribe primero una contraseña nueva de mínimo 12 caracteres.",
+                        );
+                        return;
+                      }
+                      void manage("reset", user.id);
+                    }}
+                    className="min-h-11 rounded-xl border border-[var(--line)] px-3 text-sm font-bold"
+                  >
+                    Restablecer
+                  </button>
+                </div>
               )}
             </div>
           </article>

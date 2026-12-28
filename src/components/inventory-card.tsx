@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { parseQuantity } from "@/lib/inventory";
 
 export type InventoryProduct = {
@@ -145,13 +146,21 @@ export function InventoryCard({ sessionId, products }: Props) {
             Porcionado, {progress}
           </p>
         </div>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-bold ${
-            saved ? "bg-green-100 text-green-800" : "bg-white text-[var(--muted)]"
-          }`}
-        >
-          {saved ? "Guardado" : "Sin cambios"}
-        </span>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/historial"
+            className="rounded-full border border-[var(--line)] bg-white px-3 py-2 text-xs font-bold"
+          >
+            Historial
+          </Link>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-bold ${
+              saved ? "bg-green-100 text-green-800" : "bg-white text-[var(--muted)]"
+            }`}
+          >
+            {saved ? "Guardado" : "Sin cambios"}
+          </span>
+        </div>
       </header>
 
       <section className="mt-5 flex-1 rounded-[28px] border border-[var(--line)] bg-white p-5 shadow-[0_16px_50px_rgba(29,38,31,0.07)]">

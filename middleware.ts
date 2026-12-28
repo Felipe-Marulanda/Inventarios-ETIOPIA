@@ -29,7 +29,7 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const protectedPath = ["/inventario", "/administracion"].some((path) =>
+  const protectedPath = ["/inventario", "/administracion", "/historial"].some((path) =>
     request.nextUrl.pathname.startsWith(path),
   );
 
