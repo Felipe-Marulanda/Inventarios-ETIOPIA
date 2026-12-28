@@ -1,36 +1,63 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Inventarios Etiopia
 
-## Getting Started
+Aplicacion movil para inventarios diarios de cocina, bar y meseros. Construida con Next.js App Router, TypeScript, Tailwind, Supabase y Vercel.
 
-First, run the development server:
+## Instalacion local
+
+Requisitos: Node.js 20 o superior y una cuenta de Supabase.
 
 ```bash
+npm install
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Variables de entorno
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Configura `.env.local` con:
 
-## Learn More
+- `NEXT_PUBLIC_SUPABASE_URL`: URL del proyecto Supabase.
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: clave publicable del proyecto.
+- `SUPABASE_SERVICE_ROLE_KEY`: clave de servicio, solo en servidor. Nunca la prefije con `NEXT_PUBLIC_`.
 
-To learn more about Next.js, take a look at the following resources:
+Los archivos `.env*` estan excluidos de Git. No copie contrasenas ni claves en codigo o migraciones.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Configuracion de Supabase
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Crea un proyecto.
+2. En Authentication > Providers desactiva registro publico.
+3. Aplica las migraciones de `supabase/migrations` desde el SQL Editor o con Supabase CLI.
+4. Crea el primer usuario desde Authentication > Users.
+5. Agrega su perfil en `public.profiles` con el rol `admin` y `active = true`. Usa el mismo UUID del usuario.
+6. En Authentication > MFA activa o exige MFA para el administrador.
+7. Configura la URL del sitio y los redirect URLs permitidos.
 
-## Deploy on Vercel
+Ejemplo para el perfil administrador:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```sql
+insert into public.profiles (id, name, role, active)
+values ('UUID_DEL_USUARIO_AUTH', 'Administrador', 'admin', true)
+on conflict (id) do update
+set name = excluded.name, role = excluded.role, active = true;
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+La aplicacion crea perfiles basicos por medio del trigger, pero solo el panel administrativo puede cambiar roles desde `raw_app_meta_data` y la tabla protegida por RLS.
+
+## Pruebas
+
+```bash
+npm run test
+npm run lint
+npm run build
+```
+
+Las migraciones habilitan RLS en todas las tablas, separan permisos por rol y dueno, y conservan los diez inventarios cerrados mas recientes por area.
+
+## Despliegue en Vercel
+
+1. Importa este repositorio en Vercel.
+2. Configura las tres variables de entorno del proyecto.
+3. Selecciona Node.js compatible y despliega.
+4. En Supabase, agrega el dominio de Vercel a los redirect URLs.

@@ -1,0 +1,9 @@
+project_id = "inventarios-etiopia"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+
+[db]
+port = 54322
