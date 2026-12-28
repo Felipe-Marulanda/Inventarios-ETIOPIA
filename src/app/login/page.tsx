@@ -98,9 +98,7 @@ function LoginForm() {
       });
     if (enrollmentError) throw enrollmentError;
     setFactorId(enrollment.id);
-    setQrCode(
-      `data:image/svg+xml;utf-8,${encodeURIComponent(enrollment.totp.qr_code)}`,
-    );
+    setQrCode(enrollment.totp.qr_code);
     setSetupSecret(enrollment.totp.secret);
     setStep("enroll");
   }, [destination, router]);
