@@ -16,7 +16,11 @@ function bogotaTurnDate() {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-export default async function InventoryPage() {
+export default async function InventoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ area?: string | string[] }>;
+}) {
   let supabase;
   try {
     supabase = await createServerSupabase();
@@ -46,17 +50,29 @@ export default async function InventoryPage() {
     .single();
   if (!profile) redirect("/login");
 
+  const requestedArea = (await searchParams).area;
+  const requestedAreaValue = Array.isArray(requestedArea)
+    ? requestedArea[0]
+    : requestedArea;
+  const allowedAdminAreas = ["cocina", "bar", "mesero"];
+  const area =
+    profile.role === "admin"
+      ? allowedAdminAreas.includes(requestedAreaValue ?? "")
+        ? requestedAreaValue
+        : "cocina"
+      : profile.role;
+
   const { data: categories } = await supabase
     .from("categories")
     .select("id,name")
-    .eq("area", profile.role)
+    .eq("area", area)
     .eq("active", true)
     .order("sort_order");
 
   const { data: products } = await supabase
     .from("products")
     .select("id,name,minimum,category_id,supplier")
-    .eq("area", profile.role)
+    .eq("area", area)
     .eq("active", true)
     .order("sort_order");
 
@@ -78,7 +94,7 @@ export default async function InventoryPage() {
   const { data: existing } = await supabase
     .from("inventory_sessions")
     .select("id")
-    .eq("area", profile.role)
+    .eq("area", area)
     .eq("owner_id", user.id)
     .eq("status", "open")
     .order("opened_at", { ascending: false })
@@ -90,7 +106,7 @@ export default async function InventoryPage() {
     const { data: created, error } = await supabase
       .from("inventory_sessions")
       .insert({
-        area: profile.role,
+        area,
         owner_id: user.id,
         turn_date: bogotaTurnDate(),
         status: "open",
@@ -109,9 +125,31 @@ export default async function InventoryPage() {
   }
 
   return (
-    <InventoryCard
-      sessionId={sessionId}
-      products={inventoryProducts}
-    />
+    <div>
+      {profile.role === "admin" && (
+        <nav
+          aria-label="Área del inventario"
+          className="mx-auto flex max-w-md gap-2 px-4 pt-4"
+        >
+          {["cocina", "bar", "mesero"].map((option) => (
+            <Link
+              key={option}
+              href={`/inventario?area=${option}`}
+              className={`min-h-11 flex-1 rounded-xl border px-2 text-center text-sm font-bold leading-[44px] ${
+                area === option
+                  ? "border-[var(--brand)] bg-green-50 text-[var(--brand-dark)]"
+                  : "border-[var(--line)] bg-white"
+              }`}
+            >
+              {option[0].toUpperCase() + option.slice(1)}
+            </Link>
+          ))}
+        </nav>
+      )}
+      <InventoryCard
+        sessionId={sessionId}
+        products={inventoryProducts}
+      />
+    </div>
   );
 }

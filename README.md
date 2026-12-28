@@ -61,3 +61,14 @@ Las migraciones habilitan RLS en todas las tablas, separan permisos por rol y du
 2. Configura las tres variables de entorno del proyecto.
 3. Selecciona Node.js compatible y despliega.
 4. En Supabase, agrega el dominio de Vercel a los redirect URLs.
+
+## Conexion manual entre GitHub, Supabase y Vercel
+
+No publiques secretos ni crees archivos `.env.local` dentro del repositorio.
+
+1. En Supabase, abre el proyecto y ejecuta las migraciones de `supabase/migrations` en el SQL Editor, en orden por fecha.
+2. En Supabase, crea el usuario administrador en Authentication y asigna su UUID al rol `admin` en `profiles`.
+3. En Vercel, importa `Felipe-Marulanda/Inventarios-ETIOPIA` desde GitHub.
+4. En Vercel, configura `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y `SUPABASE_SERVICE_ROLE_KEY` como variables de entorno.
+5. En Supabase, agrega el dominio generado por Vercel a Site URL y Redirect URLs.
+6. Desplegar desde Vercel activara un nuevo despliegue cada vez que se haga push a `main`.
