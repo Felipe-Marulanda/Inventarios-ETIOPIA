@@ -44,15 +44,17 @@ export async function POST(request: Request) {
     }
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !serviceRole) {
+    const secretKey =
+      process.env.SUPABASE_SECRET_KEY ??
+      process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !secretKey) {
       return NextResponse.json(
-        { error: "Falta la clave de servicio en el servidor." },
+        { error: "Falta la clave secreta de Supabase en el servidor." },
         { status: 500 },
       );
     }
 
-    const admin = createClient(url, serviceRole, {
+    const admin = createClient(url, secretKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
