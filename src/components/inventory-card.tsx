@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { copyTextToClipboard } from "@/lib/copy-text-to-clipboard";
 import { parseInventoryIndex, parseQuantity } from "@/lib/inventory";
 
 const subscribeToHydration = () => () => {};
@@ -180,7 +181,7 @@ export function InventoryCard({
 
   async function copyReport() {
     try {
-      await navigator.clipboard.writeText(reportMessage);
+      await copyTextToClipboard(reportMessage);
       setCopyStatus("Copiado");
       setError("");
     } catch {

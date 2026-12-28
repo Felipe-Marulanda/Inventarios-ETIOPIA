@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { jsPDF } from "jspdf";
+import { copyTextToClipboard } from "@/lib/copy-text-to-clipboard";
 
 type Props = {
   title: string;
@@ -39,7 +40,7 @@ export function HistoryDownload({ title, message, plainText }: Props) {
           type="button"
           onClick={async () => {
             try {
-              await navigator.clipboard.writeText(message);
+              await copyTextToClipboard(message);
               setCopyStatus("Copiado");
               setError("");
             } catch {
