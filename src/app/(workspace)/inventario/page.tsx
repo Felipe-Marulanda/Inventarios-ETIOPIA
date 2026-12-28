@@ -3,7 +3,12 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
-import { InventoryCard, type InventoryProduct } from "@/components/inventory-card";
+import {
+  InventoryCard,
+  type InventoryProduct,
+  type SavedInventoryEntry,
+} from "@/components/inventory-card";
+import { loadLatestInventoryQuantities } from "@/lib/inventory-data";
 import { orderInventoryProductsByCategory } from "@/lib/inventory";
 
 function bogotaTurnDate() {
@@ -91,7 +96,7 @@ async function InventoryContent({
       .order("sort_order"),
     supabase
       .from("products")
-      .select("id,name,minimum,unit,category_id,supplier,sort_order")
+      .select("id,name,minimum,unit,category_id,supplier,order_name,sort_order")
       .eq("area", area)
       .eq("active", true)
       .order("sort_order"),
@@ -109,6 +114,23 @@ async function InventoryContent({
   }
   const categories = categoryResult.data;
   const products = productResult.data;
+  let latestQuantities: Map<string, number>;
+  try {
+    latestQuantities = await loadLatestInventoryQuantities(
+      supabase,
+      area,
+      (products ?? []).map((product) => product.id),
+    );
+  } catch {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-10">
+        <h1 className="text-3xl font-semibold">No se pudo consultar el último cierre</h1>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica la conexión e inténtalo de nuevo.
+        </p>
+      </main>
+    );
+  }
 
   const mappedCategories = new Map(
     (categories ?? []).map((category) => [category.id, category.name]),
@@ -126,6 +148,8 @@ async function InventoryContent({
       minimum: product.minimum,
       unit: product.unit,
       supplier: product.supplier,
+      orderName: product.order_name,
+      previousQuantity: latestQuantities.get(product.id) ?? null,
       prepared: mappedCategories.get(product.category_id) === "Preparados",
     }),
   );
@@ -173,6 +197,32 @@ async function InventoryContent({
     sessionId = created.id;
   }
 
+  const { data: savedEntries, error: savedEntriesError } = await supabase
+    .from("inventory_entries")
+    .select("product_id,quantity,quantity_source,entry_status,action,novelty")
+    .eq("session_id", sessionId);
+  if (savedEntriesError) {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-10">
+        <h1 className="text-3xl font-semibold">No se pudo reanudar el inventario</h1>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica la conexión e inténtalo de nuevo.
+        </p>
+      </main>
+    );
+  }
+  const initialEntries: Record<string, SavedInventoryEntry> = {};
+  for (const entry of savedEntries ?? []) {
+    if (!entry.product_id) continue;
+    initialEntries[entry.product_id] = {
+      quantity: entry.quantity,
+      quantitySource: entry.quantity_source,
+      entryStatus: entry.entry_status,
+      action: entry.action,
+      novelty: entry.novelty,
+    };
+  }
+
   return (
     <div>
       {profile.role === "admin" && (
@@ -199,6 +249,7 @@ async function InventoryContent({
         key={sessionId}
         sessionId={sessionId}
         products={inventoryProducts}
+        initialEntries={initialEntries}
         groupedByCategory={area === "cocina"}
       />
     </div>

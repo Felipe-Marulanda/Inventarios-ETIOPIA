@@ -23,12 +23,14 @@ type ProductForm = {
   category: string;
   newCategoryName: string;
   supplier: string;
+  newSupplierName: string;
   unit: string;
   minimum: string;
   orderName: string;
 };
 
 const createCategoryOption = "__create_category__";
+const createSupplierOption = "__create_supplier__";
 const areaOptions: { value: Area; label: string }[] = [
   { value: "cocina", label: "Cocina" },
   { value: "bar", label: "Bar" },
@@ -39,6 +41,7 @@ const emptyForm: ProductForm = {
   category: "",
   newCategoryName: "",
   supplier: "",
+  newSupplierName: "",
   unit: "unidad",
   minimum: "",
   orderName: "",
@@ -135,6 +138,7 @@ export function ProductManager({ role }: { role: Role }) {
       category: category?.id ?? "",
       newCategoryName: "",
       supplier: product.supplier ?? "",
+      newSupplierName: "",
       unit: product.unit,
       minimum: product.minimum?.toString() ?? "",
       orderName: product.order_name ?? "",
@@ -157,6 +161,14 @@ export function ProductManager({ role }: { role: Role }) {
     let createdCategoryId = "";
 
     try {
+      if (
+        form.supplier === createSupplierOption &&
+        !form.newSupplierName.trim()
+      ) {
+        setError("Escribe el nombre del proveedor nuevo.");
+        return;
+      }
+
       let categoryId: string | null = null;
       if (form.category === createCategoryOption) {
         const categoryName = form.newCategoryName.trim();
@@ -207,7 +219,11 @@ export function ProductManager({ role }: { role: Role }) {
         area,
         category_id: categoryId,
         name: form.name.trim(),
-        supplier: form.supplier.trim() || null,
+        supplier:
+          (form.supplier === createSupplierOption
+            ? form.newSupplierName
+            : form.supplier
+          ).trim() || null,
         unit: form.unit.trim() || "unidad",
         minimum: form.minimum === "" ? null : Number(form.minimum),
         order_name: form.orderName.trim() || null,
@@ -294,6 +310,13 @@ export function ProductManager({ role }: { role: Role }) {
   const categoryNames = new Map(
     categories.map((category) => [category.id, category.name]),
   );
+  const supplierOptions = [
+    ...new Set(
+      products
+        .map((product) => product.supplier?.trim())
+        .filter((supplier): supplier is string => Boolean(supplier)),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "es"));
 
   return (
     <main className="mx-auto max-w-[1400px]">
@@ -427,12 +450,39 @@ export function ProductManager({ role }: { role: Role }) {
             </div>
             <label className="text-sm font-semibold">
               Proveedor
-              <input
-                maxLength={100}
+              <select
                 value={form.supplier}
-                onChange={(event) => updateForm("supplier", event.target.value)}
+                onChange={(event) => {
+                  updateForm("supplier", event.target.value);
+                  if (event.target.value !== createSupplierOption) {
+                    updateForm("newSupplierName", "");
+                  }
+                }}
                 className={`mt-2 ${inputClass}`}
-              />
+              >
+                <option value="">Sin proveedor</option>
+                {supplierOptions.map((supplier) => (
+                  <option key={supplier} value={supplier}>
+                    {supplier}
+                  </option>
+                ))}
+                <option value={createSupplierOption}>
+                  Agregar proveedor nuevo…
+                </option>
+              </select>
+              {form.supplier === createSupplierOption && (
+                <input
+                  required
+                  maxLength={100}
+                  value={form.newSupplierName}
+                  disabled={saving}
+                  onChange={(event) =>
+                    updateForm("newSupplierName", event.target.value)
+                  }
+                  className={`mt-2 ${inputClass}`}
+                  placeholder="Nombre del proveedor"
+                />
+              )}
             </label>
             <label className="text-sm font-semibold">
               Nombre para el pedido

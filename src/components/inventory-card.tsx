@@ -15,18 +15,72 @@ export type InventoryProduct = {
   minimum: number | null;
   unit: string;
   supplier: string | null;
+  orderName: string | null;
+  previousQuantity: number | null;
   prepared: boolean;
+};
+
+export type SavedInventoryEntry = {
+  quantity: number | null;
+  quantitySource: string;
+  entryStatus: string;
+  action: string | null;
+  novelty: string | null;
+};
+
+type InventoryDraft = {
+  quantity: string;
+  action: string;
+  novelty: string;
 };
 
 type Props = {
   sessionId: string;
   products: InventoryProduct[];
+  initialEntries: Record<string, SavedInventoryEntry>;
   groupedByCategory?: boolean;
 };
+
+const actionLabels = [
+  "Igual",
+  "Hay",
+  "Poco",
+  "No hay",
+  "Pedir",
+  "Hacer",
+  "Por porcionar",
+];
+const emptyDraft: InventoryDraft = {
+  quantity: "",
+  action: "Igual",
+  novelty: "",
+};
+
+function draftFromEntry(entry?: SavedInventoryEntry): InventoryDraft {
+  const actionValue = (entry?.action ?? entry?.entryStatus ?? "Igual").trim();
+  const action =
+    actionLabels.find(
+      (label) =>
+        label.toLocaleLowerCase("es") === actionValue.toLocaleLowerCase("es"),
+    ) ?? "Igual";
+  const hasVisibleQuantity =
+    entry?.quantity !== null &&
+    entry?.quantity !== undefined &&
+    entry.quantitySource !== "carried" &&
+    entry.quantitySource !== "legacy_unknown" &&
+    entry.quantitySource !== "none";
+
+  return {
+    quantity: hasVisibleQuantity ? String(entry.quantity) : "",
+    action,
+    novelty: entry?.novelty ?? "",
+  };
+}
 
 export function InventoryCard({
   sessionId,
   products,
+  initialEntries,
   groupedByCategory = false,
 }: Props) {
   const hydrated = useSyncExternalStore(
@@ -35,14 +89,18 @@ export function InventoryCard({
     getServerHydratedSnapshot,
   );
   const [indexState, setIndexState] = useState(0);
-  const [quantity, setQuantity] = useState("");
-  const [action, setAction] = useState("Igual");
-  const [novelty, setNovelty] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, InventoryDraft>>(() =>
+    Object.fromEntries(
+      products.map((item) => [item.id, draftFromEntry(initialEntries[item.id])]),
+    ),
+  );
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [summary, setSummary] = useState("");
   const [nextTurnNote, setNextTurnNote] = useState("");
   const [closed, setClosed] = useState(false);
+  const [reportMessage, setReportMessage] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
 
   const indexKey = `inventory-index-${sessionId}`;
   const index =
@@ -50,6 +108,8 @@ export function InventoryCard({
       ? parseInventoryIndex(localStorage.getItem(indexKey), products.length)
       : indexState;
   const product = products[index];
+  const draft = product ? drafts[product.id] ?? emptyDraft : emptyDraft;
+  const { quantity, action, novelty } = draft;
   const progress = useMemo(
     () => (products.length ? `${index + 1} de ${products.length}` : "0 de 0"),
     [index, products.length],
@@ -67,12 +127,20 @@ export function InventoryCard({
     return `Grupo ${groups.indexOf(product.category) + 1} de ${groups.length} · ${productInGroup + 1} de ${productsInGroup.length} productos`;
   }, [groupedByCategory, product, products]);
 
+  function updateDraft(patch: Partial<InventoryDraft>) {
+    if (!product) return;
+    setDrafts((current) => ({
+      ...current,
+      [product.id]: { ...(current[product.id] ?? emptyDraft), ...patch },
+    }));
+  }
+
   async function save(nextAction = action): Promise<boolean> {
     if (!product) return false;
     setSaved(false);
     setError("");
 
-    const parsed = parseQuantity(quantity);
+    const parsed = quantity.trim() ? parseQuantity(quantity) : null;
     try {
       const response = await fetch("/api/inventory/save", {
         method: "POST",
@@ -83,7 +151,6 @@ export function InventoryCard({
           quantity: parsed,
           action: nextAction,
           novelty,
-          snapshot: product,
         }),
       });
       if (!response.ok) {
@@ -103,15 +170,23 @@ export function InventoryCard({
     const next = Math.max(0, Math.min(products.length - 1, index + delta));
     setIndexState(next);
     localStorage.setItem(indexKey, String(next));
-    setQuantity("");
-    setAction("Igual");
-    setNovelty("");
     setSaved(false);
   }
 
   function chooseAction(nextAction: string) {
-    setAction(nextAction);
+    updateDraft({ action: nextAction });
     void save(nextAction);
+  }
+
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(reportMessage);
+      setCopyStatus("Copiado");
+      setError("");
+    } catch {
+      setCopyStatus("");
+      setError("No se pudo copiar. Selecciona el mensaje y cópialo manualmente.");
+    }
   }
 
   async function closeInventory() {
@@ -131,27 +206,17 @@ export function InventoryCard({
         const body = await response.json();
         throw new Error(body.error || "No se pudo cerrar.");
       }
+      const body = (await response.json()) as { message?: unknown };
+      if (typeof body.message !== "string") {
+        throw new Error("El inventario cerró, pero no se recibió el mensaje final.");
+      }
+      setReportMessage(body.message);
       setIndexState(index);
       setClosed(true);
       localStorage.removeItem(indexKey);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo cerrar.");
     }
-  }
-
-  function finalText() {
-    return [
-      `Pedido ${product.category}`,
-      "Pedido separado por proveedor",
-      "Preparacion del siguiente turno",
-      "Hacer: revisar preparados",
-      "Reponer: revisar pedidos",
-      "Porcionar: revisar porcionados",
-      `Informe: ${product.category}`,
-      `Resumen: ${summary || "Sin resumen"}`,
-      `Novedades: ${novelty || "Ninguna"}`,
-      `Nota siguiente turno: ${nextTurnNote || "Ninguna"}`,
-    ].join("\n");
   }
 
   if (!hydrated) {
@@ -223,10 +288,11 @@ export function InventoryCard({
           <div className="mt-6 flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setQuantity((current) => {
-                const parsed = parseQuantity(current);
-                return String(Math.max(0, parsed - 0.5));
-              })}
+              onClick={() =>
+                updateDraft({
+                  quantity: String(Math.max(0, parseQuantity(quantity) - 0.5)),
+                })
+              }
               className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
               aria-label="Restar"
             >
@@ -235,23 +301,36 @@ export function InventoryCard({
             <input
               value={quantity}
               inputMode="decimal"
-              placeholder="0"
-              onChange={(event) => setQuantity(event.target.value)}
+              placeholder="Cantidad"
+              onChange={(event) =>
+                updateDraft({ quantity: event.target.value })
+              }
               className="h-16 min-w-0 flex-1 rounded-2xl border-2 border-[var(--brand)] bg-[var(--control)] px-3 text-center text-3xl font-bold"
               aria-label="Cantidad"
+              aria-describedby="previous-quantity"
             />
             <button
               type="button"
-              onClick={() => setQuantity((current) => {
-                const parsed = parseQuantity(current);
-                return String(parsed + 0.5);
-              })}
+              onClick={() =>
+                updateDraft({
+                  quantity: String(parseQuantity(quantity) + 0.5),
+                })
+              }
               className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
               aria-label="Sumar"
             >
               +
             </button>
           </div>
+
+          <p
+            id="previous-quantity"
+            className="mt-2 text-sm text-[var(--muted)]"
+          >
+            {product.previousQuantity === null
+              ? "Sin cantidad previa. Si dejas el campo vacío y marcas Igual, quedará sin cantidad."
+              : `Último cierre: ${product.previousQuantity} ${product.unit}. Si dejas el campo vacío y marcas Igual, se conservará esta cantidad.`}
+          </p>
 
           <div className="mt-5 grid grid-cols-2 gap-3">
             {["Igual", "Hay", "Poco", "No hay", "Pedir"].map((label) => (
@@ -293,7 +372,9 @@ export function InventoryCard({
             Novedad
             <textarea
               value={novelty}
-              onChange={(event) => setNovelty(event.target.value)}
+              onChange={(event) =>
+                updateDraft({ novelty: event.target.value })
+              }
               onBlur={() => void save()}
               rows={4}
               className="mt-2 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--control)] px-4 py-3"
@@ -314,46 +395,55 @@ export function InventoryCard({
       {index === products.length - 1 && (
         <section className="mt-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-5">
           <h2 className="font-bold">Resumen y cierre</h2>
-          <textarea
-            value={summary}
-            onChange={(event) => setSummary(event.target.value)}
-            rows={2}
-            placeholder="Resumen editable"
-            className="mt-3 w-full resize-none rounded-xl border border-[var(--line)] px-3 py-2"
-          />
-          <textarea
-            value={nextTurnNote}
-            onChange={(event) => setNextTurnNote(event.target.value)}
-            rows={2}
-            placeholder="Nota para el siguiente turno"
-            className="mt-3 w-full resize-none rounded-xl border border-[var(--line)] px-3 py-2"
-          />
           {closed ? (
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => void navigator.clipboard.writeText(finalText())}
-                className="min-h-12 rounded-xl border border-[var(--line)] font-bold"
-              >
-                Copiar
-              </button>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(finalText())}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--brand)] font-bold text-white"
-              >
-                WhatsApp
-              </a>
+            <div className="mt-3">
+              <pre className="whitespace-pre-wrap rounded-xl bg-[var(--control)] p-4 font-sans text-sm leading-6">
+                {reportMessage}
+              </pre>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => void copyReport()}
+                  className="min-h-12 rounded-xl border border-[var(--line)] font-bold"
+                >
+                  {copyStatus || "Copiar"}
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(reportMessage)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-12 items-center justify-center rounded-xl bg-[var(--brand)] font-bold text-white"
+                >
+                  WhatsApp
+                </a>
+              </div>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => void closeInventory()}
-              className="mt-3 min-h-12 w-full rounded-xl bg-[var(--brand)] font-bold text-white"
-            >
-              Confirmar cierre
-            </button>
+            <>
+              <textarea
+                value={summary}
+                onChange={(event) => setSummary(event.target.value)}
+                rows={2}
+                placeholder="Resumen editable"
+                className="mt-3 w-full resize-none rounded-xl border border-[var(--line)] px-3 py-2"
+                aria-label="Resumen"
+              />
+              <textarea
+                value={nextTurnNote}
+                onChange={(event) => setNextTurnNote(event.target.value)}
+                rows={2}
+                placeholder="Nota para el siguiente turno"
+                className="mt-3 w-full resize-none rounded-xl border border-[var(--line)] px-3 py-2"
+                aria-label="Nota para el siguiente turno"
+              />
+              <button
+                type="button"
+                onClick={() => void closeInventory()}
+                className="mt-3 min-h-12 w-full rounded-xl bg-[var(--brand)] font-bold text-white"
+              >
+                Confirmar cierre
+              </button>
+            </>
           )}
         </section>
       )}

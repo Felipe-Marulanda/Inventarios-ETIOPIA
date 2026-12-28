@@ -3,6 +3,43 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { HistoryDownload } from "@/components/history-download";
+import { HistoryCorrectionForm } from "@/components/history-correction-form";
+import {
+  buildInventoryReport,
+  type InventoryReportEntry,
+} from "@/lib/inventory-report";
+import {
+  loadCurrentCategoryOrder,
+  loadCurrentProductCategories,
+  resolveSnapshotCategory,
+} from "@/lib/inventory-data";
+
+function snapshotName(value: unknown) {
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    "name" in value &&
+    typeof value.name === "string"
+  ) {
+    return value.name;
+  }
+  return "Producto";
+}
+
+function snapshotRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function optionalString(value: unknown) {
+  return typeof value === "string" ? value : undefined;
+}
+
+function optionalNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
 
 export default function HistoryPage() {
   return (
@@ -45,11 +82,17 @@ async function HistoryContent() {
     .eq("id", user.id)
     .single();
   if (!profile) redirect("/login");
+  const { data: assurance, error: assuranceError } =
+    await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const canCorrect =
+    profile.role === "admin" &&
+    !assuranceError &&
+    assurance.currentLevel === "aal2";
 
   let query = supabase
     .from("inventory_sessions")
     .select(
-      "id,area,turn_date,opened_at,closed_at,status,summary,notes,owner_id",
+      "id,area,turn_date,opened_at,closed_at,status,summary,notes,owner_id,whatsapp_message",
     )
     .eq("status", "closed")
     .order("closed_at", { ascending: false })
@@ -94,7 +137,9 @@ async function HistoryContent() {
   const [entriesResult, profilesResult] = await Promise.all([
     supabase
       .from("inventory_entries")
-      .select("session_id,quantity,entry_status,action,novelty,product_snapshot")
+      .select(
+        "session_id,id,product_id,quantity,quantity_source,entry_status,action,novelty,product_snapshot,updated_at",
+      )
       .in("session_id", sessionIds),
     supabase
       .from("profiles")
@@ -113,6 +158,35 @@ async function HistoryContent() {
   }
   const entries = entriesResult.data;
   const profiles = profilesResult.data;
+  const productIds = [
+    ...new Set(
+      (entries ?? [])
+        .map((entry) => entry.product_id)
+        .filter((productId): productId is string => productId !== null),
+    ),
+  ];
+  let currentCategories: Awaited<
+    ReturnType<typeof loadCurrentProductCategories>
+  >;
+  let categoryOrder: Awaited<ReturnType<typeof loadCurrentCategoryOrder>>;
+  try {
+    [currentCategories, categoryOrder] = await Promise.all([
+      loadCurrentProductCategories(supabase, productIds),
+      loadCurrentCategoryOrder(
+        supabase,
+        visibleSessions.map((session) => session.area),
+      ),
+    ]);
+  } catch {
+    return (
+      <main className="mx-auto max-w-6xl py-4">
+        <h1 className="text-3xl font-semibold">No se pudo cargar el historial</h1>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica la conexión e inténtalo de nuevo.
+        </p>
+      </main>
+    );
+  }
 
   const ownerNames = new Map(
     (profiles ?? []).map((owner) => [owner.id, owner.name]),
@@ -141,22 +215,46 @@ async function HistoryContent() {
               })
             : "Sin hora";
           const title = `${session.area} - ${session.turn_date}`;
-          const lines = [
-            `Usuario: ${ownerNames.get(session.owner_id) ?? "Usuario"}`,
-            `Cierre: ${closedAt}`,
-            `Resumen: ${session.summary ?? "Sin resumen"}`,
-            `Nota siguiente turno: ${session.notes ?? "Sin nota"}`,
-          ];
-
-          for (const entry of entriesBySession.get(session.id) ?? []) {
-            const snapshot = entry.product_snapshot as {
-              name?: string;
-              minimum?: number | null;
-            };
-            lines.push(
-              `${snapshot.name ?? "Producto"}: ${entry.quantity} · ${entry.entry_status}${snapshot.minimum != null ? ` · mínimo ${snapshot.minimum}` : ""}${entry.novelty ? ` · ${entry.novelty}` : ""}`,
-            );
-          }
+          const report = buildInventoryReport(
+            {
+              area: session.area,
+              turnDate: session.turn_date,
+              closedAt: session.closed_at,
+              ownerName: ownerNames.get(session.owner_id) ?? null,
+              summary: session.summary,
+              notes: session.notes,
+            },
+            (entriesBySession.get(session.id) ?? []).map(
+              (entry): InventoryReportEntry => {
+                const snapshot = snapshotRecord(entry.product_snapshot);
+                const currentCategory = entry.product_id
+                  ? currentCategories.get(entry.product_id)
+                  : undefined;
+                const categoryInfo = resolveSnapshotCategory(
+                  session.area,
+                  snapshot,
+                  currentCategory,
+                  categoryOrder,
+                );
+                return {
+                  id: entry.id,
+                  quantity: entry.quantity,
+                  quantitySource: entry.quantity_source,
+                  action: entry.action,
+                  entryStatus: entry.entry_status,
+                  novelty: entry.novelty,
+                  productSnapshot: {
+                    name: optionalString(snapshot.name),
+                    orderName: optionalString(snapshot.orderName) ?? null,
+                    category: categoryInfo.category,
+                    categorySortOrder: categoryInfo.categorySortOrder,
+                    minimum: optionalNumber(snapshot.minimum),
+                  },
+                };
+              },
+            ),
+          );
+          const message = session.whatsapp_message ?? report.message;
 
           return (
             <article
@@ -170,10 +268,42 @@ async function HistoryContent() {
                     {session.turn_date} · {closedAt}
                   </p>
                 </div>
-                <HistoryDownload title={title} lines={lines} />
+                <HistoryDownload
+                  title={title}
+                  message={message}
+                  plainText={report.plainText}
+                />
               </div>
               {session.summary && (
                 <p className="mt-4 text-sm leading-6">{session.summary}</p>
+              )}
+              <pre className="mt-4 whitespace-pre-wrap rounded-xl bg-[var(--control)] p-4 text-sm leading-6">
+                {message}
+              </pre>
+              {canCorrect && (
+                <details className="mt-4 rounded-xl border border-[var(--line)] p-4">
+                  <summary className="cursor-pointer font-semibold">
+                    Corregir cierre
+                  </summary>
+                  <HistoryCorrectionForm
+                    sessionId={session.id}
+                    expectedWhatsappMessage={session.whatsapp_message}
+                    summary={session.summary}
+                    notes={session.notes}
+                    entries={(entriesBySession.get(session.id) ?? []).map(
+                      (entry) => ({
+                        id: entry.id,
+                        updatedAt: entry.updated_at,
+                        name: snapshotName(entry.product_snapshot),
+                        quantity: entry.quantity,
+                        quantitySource: entry.quantity_source,
+                        action: entry.action,
+                        entryStatus: entry.entry_status,
+                        novelty: entry.novelty,
+                      }),
+                    )}
+                  />
+                </details>
               )}
             </article>
           );

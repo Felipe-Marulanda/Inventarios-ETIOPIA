@@ -47,6 +47,8 @@ next-env.d.ts
 .claude/
 .cursor/
 skills/
+/.interface-design/
+/docs/superpowers/
 
 # Supabase CLI local state
 supabase/.temp/
