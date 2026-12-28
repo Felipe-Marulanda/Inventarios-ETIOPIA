@@ -1,21 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #f6f7f2;
-  --surface: #ffffff;
-  --ink: #1d261f;
-  --muted: #687268;
-  --line: #dde2d8;
-  --brand: #17733a;
-  --brand-dark: #11572d;
-  --warning: #a15c12;
-  --danger: #a83b32;
+  --paper: #f3f2eb;
+  --surface: #fcfbf7;
+  --control: #ebeae1;
+  --ink: #292923;
+  --muted: #59625a;
+  --line: #d4d6cb;
+  --brand: #2f6b45;
+  --brand-dark: #234f34;
+  --brass: #b58a46;
+  --warning: #795312;
+  --danger: #a74639;
 }
 
 @theme inline {
   --color-background: var(--paper);
   --color-foreground: var(--ink);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-dm-sans);
+  --font-display: var(--font-barlow-condensed);
 }
 
 * {
@@ -24,12 +27,17 @@
 
 body {
   margin: 0;
-  background:
-    radial-gradient(circle at top right, rgba(23, 115, 58, 0.07), transparent 24rem),
-    var(--paper);
+  background: var(--paper);
   color: var(--ink);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-dm-sans), sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-barlow-condensed), sans-serif;
+  text-wrap: balance;
 }
 
 button,
@@ -41,4 +49,20 @@ select {
 
 button {
   cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

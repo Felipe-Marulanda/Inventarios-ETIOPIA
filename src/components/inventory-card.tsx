@@ -9,6 +9,7 @@ export type InventoryProduct = {
   name: string;
   category: string;
   minimum: number | null;
+  unit: string;
   supplier: string | null;
   prepared: boolean;
 };
@@ -127,35 +128,36 @@ export function InventoryCard({ sessionId, products }: Props) {
 
   if (!product) {
     return (
-      <main className="mx-auto max-w-md px-5 py-10">
-        <p className="rounded-2xl bg-white p-5 text-[var(--muted)]">
-          No hay productos en esta area.
+      <main className="mx-auto max-w-3xl px-5 py-10">
+        <p className="rounded-2xl bg-[var(--surface)] p-5 text-[var(--muted)]">
+          No hay productos activos para contar. Agrega el primero desde
+          {" "}
+          <Link className="font-semibold text-[var(--brand-dark)] underline" href="/productos">
+            Productos
+          </Link>
+          .
         </p>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-md flex-col px-4 py-5">
+    <main className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-5xl flex-col px-1 py-3 sm:px-2">
       <header className="flex items-center justify-between">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--brand)]">
             {product.category}
           </p>
           <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
-            Porcionado, {progress}
+            Producto {progress}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link
-            href="/historial"
-            className="rounded-full border border-[var(--line)] bg-white px-3 py-2 text-xs font-bold"
-          >
-            Historial
-          </Link>
           <span
             className={`rounded-full px-3 py-1 text-xs font-bold ${
-              saved ? "bg-green-100 text-green-800" : "bg-white text-[var(--muted)]"
+              saved
+                ? "bg-[#e5eee5] text-[var(--brand-dark)]"
+                : "bg-[var(--surface)] text-[var(--muted)]"
             }`}
           >
             {saved ? "Guardado" : "Sin cambios"}
@@ -163,100 +165,107 @@ export function InventoryCard({ sessionId, products }: Props) {
         </div>
       </header>
 
-      <section className="mt-5 flex-1 rounded-[28px] border border-[var(--line)] bg-white p-5 shadow-[0_16px_50px_rgba(29,38,31,0.07)]">
-        <p className="text-sm text-[var(--muted)]">
-          Ultimo dato · Minimo {product.minimum ?? "sin minimo"}
-        </p>
-        <h1 className="mt-2 text-3xl font-bold leading-tight">{product.name}</h1>
-
-        <div className="mt-6 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setQuantity((current) => {
-              const parsed = parseQuantity(current);
-              return String(Math.max(0, parsed - 0.5));
-            })}
-            className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
-            aria-label="Restar"
-          >
-            −
-          </button>
-          <input
-            value={quantity}
-            inputMode="decimal"
-            placeholder="0"
-            onChange={(event) => setQuantity(event.target.value)}
-            className="h-16 min-w-0 flex-1 rounded-2xl border-2 border-[var(--brand)] bg-[var(--paper)] px-3 text-center text-3xl font-bold"
-            aria-label="Cantidad"
-          />
-          <button
-            type="button"
-            onClick={() => setQuantity((current) => {
-              const parsed = parseQuantity(current);
-              return String(parsed + 0.5);
-            })}
-            className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
-            aria-label="Sumar"
-          >
-            +
-          </button>
-        </div>
-
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          {["Igual", "Hay", "Poco", "No hay", "Pedir"].map((label) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => chooseAction(label)}
-              className={`min-h-12 rounded-2xl border px-3 font-bold ${
-                action === label
-                  ? "border-[var(--brand)] bg-green-50 text-[var(--brand-dark)]"
-                  : "border-[var(--line)] bg-white"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          {product.prepared ? (
-            <button
-              type="button"
-              onClick={() => chooseAction("Hacer")}
-              className="min-h-12 rounded-2xl border border-[var(--line)] font-bold"
-            >
-              Hacer
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => chooseAction("Por porcionar")}
-              className="min-h-12 rounded-2xl border border-[var(--line)] font-bold"
-            >
-              Por porcionar
-            </button>
-          )}
-        </div>
-
-        <label className="mt-5 block text-sm font-semibold">
-          Novedad
-          <textarea
-            value={novelty}
-            onChange={(event) => setNovelty(event.target.value)}
-            onBlur={() => void save()}
-            rows={2}
-            className="mt-2 w-full resize-none rounded-2xl border border-[var(--line)] bg-[var(--paper)] px-4 py-3"
-            placeholder="Dañado, vencido o novedad"
-          />
-        </label>
-
-        {error && (
-          <p role="alert" className="mt-3 text-sm font-semibold text-[var(--danger)]">
-            {error}
+      <section className="mt-5 grid min-w-0 flex-1 gap-7 rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[0_2px_12px_rgba(41,41,35,0.05)] md:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)] md:gap-10 md:p-8">
+        <div className="min-w-0">
+          <p className="text-sm text-[var(--muted)]">
+            Mínimo de turno · {product.minimum ?? "sin mínimo"}{" "}
+            {product.minimum == null ? "" : product.unit}
           </p>
-        )}
+          <h1 className="mt-2 text-4xl font-semibold leading-tight">{product.name}</h1>
+
+          <div className="mt-6 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setQuantity((current) => {
+                const parsed = parseQuantity(current);
+                return String(Math.max(0, parsed - 0.5));
+              })}
+              className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
+              aria-label="Restar"
+            >
+              −
+            </button>
+            <input
+              value={quantity}
+              inputMode="decimal"
+              placeholder="0"
+              onChange={(event) => setQuantity(event.target.value)}
+              className="h-16 min-w-0 flex-1 rounded-2xl border-2 border-[var(--brand)] bg-[var(--control)] px-3 text-center text-3xl font-bold"
+              aria-label="Cantidad"
+            />
+            <button
+              type="button"
+              onClick={() => setQuantity((current) => {
+                const parsed = parseQuantity(current);
+                return String(parsed + 0.5);
+              })}
+              className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
+              aria-label="Sumar"
+            >
+              +
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            {["Igual", "Hay", "Poco", "No hay", "Pedir"].map((label) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => chooseAction(label)}
+                className={`min-h-12 rounded-xl border px-3 font-bold ${
+                  action === label
+                    ? "border-[var(--brand)] bg-[#e5eee5] text-[var(--brand-dark)]"
+                    : "border-[var(--line)] bg-[var(--surface)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+            {product.prepared ? (
+              <button
+                type="button"
+                onClick={() => chooseAction("Hacer")}
+                className="min-h-12 rounded-xl border border-[var(--line)] font-bold"
+              >
+                Hacer
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => chooseAction("Por porcionar")}
+                className="min-h-12 rounded-xl border border-[var(--line)] font-bold"
+              >
+                Por porcionar
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-col justify-between gap-4">
+          <label className="block text-sm font-semibold">
+            Novedad
+            <textarea
+              value={novelty}
+              onChange={(event) => setNovelty(event.target.value)}
+              onBlur={() => void save()}
+              rows={4}
+              className="mt-2 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--control)] px-4 py-3"
+              placeholder="Dañado, vencido o novedad"
+            />
+          </label>
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-[var(--danger)]">
+              {error}
+            </p>
+          )}
+          <p className="text-sm text-[var(--muted)]">
+            Los cambios se guardan al elegir un estado o al salir del campo de novedad.
+          </p>
+        </div>
       </section>
 
       {index === products.length - 1 && (
-        <section className="mt-4 rounded-[24px] border border-[var(--line)] bg-white p-4">
+        <section className="mt-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-5">
           <h2 className="font-bold">Resumen y cierre</h2>
           <textarea
             value={summary}
@@ -307,7 +316,7 @@ export function InventoryCard({ sessionId, products }: Props) {
           type="button"
           disabled={index === 0}
           onClick={() => void move(-1)}
-          className="min-h-14 rounded-2xl border border-[var(--line)] bg-white font-bold disabled:opacity-40"
+          className="min-h-14 rounded-xl border border-[var(--line)] bg-[var(--surface)] font-bold disabled:opacity-40"
         >
           Atrás
         </button>
@@ -315,7 +324,7 @@ export function InventoryCard({ sessionId, products }: Props) {
           type="button"
           onClick={() => void move(1)}
           disabled={index === products.length - 1}
-          className="min-h-14 rounded-2xl bg-[var(--brand)] font-bold text-white disabled:opacity-40"
+          className="min-h-14 rounded-xl bg-[var(--brand)] font-bold text-white disabled:opacity-40"
         >
           Siguiente
         </button>

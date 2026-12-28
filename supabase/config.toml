@@ -7,3 +7,7 @@ schemas = ["public", "graphql_public"]
 
 [db]
 port = 54322
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true

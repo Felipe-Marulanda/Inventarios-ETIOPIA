@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { HistoryDownload } from "@/components/history-download";
 
@@ -18,6 +19,7 @@ export default function HistoryPage() {
 }
 
 async function HistoryContent() {
+  await connection();
   let supabase;
   try {
     supabase = await createServerSupabase();
@@ -60,20 +62,36 @@ async function HistoryContent() {
   const { data: sessions, error } = await query;
   if (error) {
     return (
-      <main className="mx-auto max-w-md px-5 py-10">
+      <main className="mx-auto max-w-6xl px-5 py-10">
         <h1 className="text-2xl font-bold">No se pudo cargar el historial</h1>
-        <p className="mt-3 text-[var(--muted)]">{error.message}</p>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica tu conexión e inténtalo de nuevo.
+        </p>
       </main>
     );
   }
 
   const visibleSessions = (sessions ?? []).slice(0, 10);
+  if (visibleSessions.length === 0) {
+    return (
+      <main className="mx-auto max-w-6xl py-4">
+        <header>
+          <p className="text-sm font-semibold text-[var(--brand)]">Historial</p>
+          <h1 className="mt-1 text-4xl font-semibold">Últimos cierres</h1>
+        </header>
+        <p className="mt-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 text-[var(--muted)]">
+          Aún no hay inventarios cerrados para tu área.
+        </p>
+      </main>
+    );
+  }
+
   const sessionIds = visibleSessions.map((session) => session.id);
   const ownerIds = [
     ...new Set(visibleSessions.map((session) => session.owner_id)),
   ];
 
-  const [{ data: entries }, { data: profiles }] = await Promise.all([
+  const [entriesResult, profilesResult] = await Promise.all([
     supabase
       .from("inventory_entries")
       .select("session_id,quantity,entry_status,action,novelty,product_snapshot")
@@ -83,6 +101,18 @@ async function HistoryContent() {
       .select("id,name")
       .in("id", ownerIds),
   ]);
+  if (entriesResult.error || profilesResult.error) {
+    return (
+      <main className="mx-auto max-w-6xl py-4">
+        <h1 className="text-3xl font-semibold">No se pudo cargar el historial</h1>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica tu conexión e inténtalo de nuevo.
+        </p>
+      </main>
+    );
+  }
+  const entries = entriesResult.data;
+  const profiles = profilesResult.data;
 
   const ownerNames = new Map(
     (profiles ?? []).map((owner) => [owner.id, owner.name]),
@@ -95,15 +125,13 @@ async function HistoryContent() {
   }
 
   return (
-    <main className="mx-auto min-h-[100dvh] max-w-2xl px-4 py-6">
+    <main className="mx-auto max-w-6xl py-4">
       <header>
-        <p className="text-sm font-semibold uppercase tracking-[0.16em] text-[var(--brand)]">
-          Historial
-        </p>
-        <h1 className="mt-2 text-3xl font-bold">Últimos cierres</h1>
+        <p className="text-sm font-semibold text-[var(--brand)]">Historial</p>
+        <h1 className="mt-1 text-4xl font-semibold">Últimos cierres</h1>
       </header>
 
-      <section className="mt-6 space-y-4">
+      <section className="mt-6 grid gap-4 xl:grid-cols-2">
         {visibleSessions.map((session) => {
           const closedAt = session.closed_at
             ? new Date(session.closed_at).toLocaleString("es-CO", {
@@ -133,7 +161,7 @@ async function HistoryContent() {
           return (
             <article
               key={session.id}
-              className="rounded-[24px] border border-[var(--line)] bg-white p-5"
+              className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -151,11 +179,6 @@ async function HistoryContent() {
           );
         })}
 
-        {visibleSessions.length === 0 && (
-          <p className="rounded-[24px] border border-[var(--line)] bg-white p-5 text-[var(--muted)]">
-            Aún no hay inventarios cerrados.
-          </p>
-        )}
       </section>
     </main>
   );

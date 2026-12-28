@@ -28,11 +28,12 @@ Los archivos `.env*` estan excluidos de Git. No copie contrasenas ni claves en c
 
 1. Crea un proyecto.
 2. En Authentication > Providers desactiva registro publico.
-3. Aplica las migraciones de `supabase/migrations` desde el SQL Editor o con Supabase CLI.
+3. Aplica todas las migraciones de `supabase/migrations` en orden por fecha. La migracion `secure_admin_aal2_and_area_rls` aplica los permisos AAL2 y el aislamiento por area; debe estar aplicada antes de usar la nueva version.
 4. Crea el primer usuario desde Authentication > Users.
 5. Agrega su perfil en `public.profiles` con el rol `admin` y `active = true`. Usa el mismo UUID del usuario.
-6. En Authentication > MFA activa o exige MFA para el administrador.
-7. Configura la URL del sitio y los redirect URLs permitidos.
+6. En Authentication > MFA habilita TOTP.
+7. En el primer ingreso, el administrador escanea el codigo QR con una aplicacion autenticadora y confirma un codigo de seis digitos. En ingresos posteriores confirma un codigo vigente antes de acceder a funciones administrativas.
+8. Configura la URL del sitio y los redirect URLs permitidos.
 
 Ejemplo para el perfil administrador:
 
@@ -51,9 +52,10 @@ La aplicacion crea perfiles basicos por medio del trigger, pero solo el panel ad
 npm run test
 npm run lint
 npm run build
+npx supabase test db
 ```
 
-Las migraciones habilitan RLS en todas las tablas, separan permisos por rol y dueno, y conservan los diez inventarios cerrados mas recientes por area.
+`npx supabase test db` ejecuta las pruebas RLS contra la base local; inicia primero el stack con `npx supabase start`. Las migraciones habilitan RLS en todas las tablas, separan permisos por rol y area, exigen AAL2 para privilegios administrativos y conservan los diez inventarios cerrados mas recientes por area.
 
 ## Despliegue en Vercel
 

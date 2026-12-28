@@ -29,9 +29,12 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const protectedPath = ["/inventario", "/administracion", "/historial"].some((path) =>
-    request.nextUrl.pathname.startsWith(path),
-  );
+  const protectedPath = [
+    "/inventario",
+    "/administracion",
+    "/historial",
+    "/productos",
+  ].some((path) => request.nextUrl.pathname.startsWith(path));
 
   if (!user && protectedPath) {
     const loginUrl = request.nextUrl.clone();
@@ -44,5 +47,11 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/inventario/:path*", "/administracion/:path*", "/api/:path*"],
+  matcher: [
+    "/inventario/:path*",
+    "/administracion/:path*",
+    "/historial/:path*",
+    "/productos/:path*",
+    "/api/:path*",
+  ],
 };

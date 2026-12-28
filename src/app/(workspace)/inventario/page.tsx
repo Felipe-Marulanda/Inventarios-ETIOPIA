@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { InventoryCard, type InventoryProduct } from "@/components/inventory-card";
@@ -38,6 +39,7 @@ export default function InventoryPage(props: InventoryPageProps) {
 async function InventoryContent({
   searchParams,
 }: InventoryPageProps) {
+  await connection();
   let supabase;
   try {
     supabase = await createServerSupabase();
@@ -79,19 +81,33 @@ async function InventoryContent({
         : "cocina"
       : profile.role;
 
-  const { data: categories } = await supabase
-    .from("categories")
-    .select("id,name")
-    .eq("area", area)
-    .eq("active", true)
-    .order("sort_order");
+  const [categoryResult, productResult] = await Promise.all([
+    supabase
+      .from("categories")
+      .select("id,name")
+      .eq("area", area)
+      .eq("active", true)
+      .order("sort_order"),
+    supabase
+      .from("products")
+      .select("id,name,minimum,unit,category_id,supplier")
+      .eq("area", area)
+      .eq("active", true)
+      .order("sort_order"),
+  ]);
 
-  const { data: products } = await supabase
-    .from("products")
-    .select("id,name,minimum,category_id,supplier")
-    .eq("area", area)
-    .eq("active", true)
-    .order("sort_order");
+  if (categoryResult.error || productResult.error) {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-10">
+        <h1 className="text-3xl font-semibold">No se pudo cargar el catálogo</h1>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica tu conexión e inténtalo de nuevo.
+        </p>
+      </main>
+    );
+  }
+  const categories = categoryResult.data;
+  const products = productResult.data;
 
   const mappedCategories = new Map(
     (categories ?? []).map((category) => [category.id, category.name]),
@@ -103,12 +119,13 @@ async function InventoryContent({
       name: product.name,
       category: mappedCategories.get(product.category_id) ?? "General",
       minimum: product.minimum,
+      unit: product.unit,
       supplier: product.supplier,
       prepared: mappedCategories.get(product.category_id) === "Preparados",
     }),
   );
 
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from("inventory_sessions")
     .select("id")
     .eq("area", area)
@@ -117,6 +134,16 @@ async function InventoryContent({
     .order("opened_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (existingError) {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-10">
+        <h1 className="text-3xl font-semibold">No se pudo abrir el inventario</h1>
+        <p className="mt-3 text-[var(--muted)]">
+          Verifica tu conexión e inténtalo de nuevo.
+        </p>
+      </main>
+    );
+  }
 
   let sessionId = existing?.id;
   if (!sessionId) {

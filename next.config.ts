@@ -1,5 +1,14 @@
 import type { NextConfig } from "next";
 
+const connectSources = [
+  "'self'",
+  "https://*.supabase.co",
+  "wss://*.supabase.co",
+  ...(process.env.NODE_ENV === "development"
+    ? ["http://127.0.0.1:54321", "ws://127.0.0.1:54321"]
+    : []),
+].join(" ");
+
 const nextConfig: NextConfig = {
   async headers() {
     return [
@@ -17,7 +26,7 @@ const nextConfig: NextConfig = {
           {
             key: "Content-Security-Policy",
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+              `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src ${connectSources}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,
           },
         ],
       },
