@@ -21,12 +21,14 @@ type Category = { id: string; name: string };
 type ProductForm = {
   name: string;
   category: string;
+  newCategoryName: string;
   supplier: string;
   unit: string;
   minimum: string;
   orderName: string;
 };
 
+const createCategoryOption = "__create_category__";
 const areaOptions: { value: Area; label: string }[] = [
   { value: "cocina", label: "Cocina" },
   { value: "bar", label: "Bar" },
@@ -35,6 +37,7 @@ const areaOptions: { value: Area; label: string }[] = [
 const emptyForm: ProductForm = {
   name: "",
   category: "",
+  newCategoryName: "",
   supplier: "",
   unit: "unidad",
   minimum: "",
@@ -129,7 +132,8 @@ export function ProductManager({ role }: { role: Role }) {
     setEditingId(product.id);
     setForm({
       name: product.name,
-      category: category?.name ?? "",
+      category: category?.id ?? "",
+      newCategoryName: "",
       supplier: product.supplier ?? "",
       unit: product.unit,
       minimum: product.minimum?.toString() ?? "",
@@ -150,11 +154,16 @@ export function ProductManager({ role }: { role: Role }) {
     setError("");
     setSaved("");
     const supabase = createClient();
+    let createdCategoryId = "";
 
     try {
       let categoryId: string | null = null;
-      const categoryName = form.category.trim();
-      if (categoryName) {
+      if (form.category === createCategoryOption) {
+        const categoryName = form.newCategoryName.trim();
+        if (!categoryName) {
+          setError("Escribe un nombre para la categoría nueva.");
+          return;
+        }
         const existing = categories.find(
           (category) =>
             category.name.toLocaleLowerCase("es") ===
@@ -186,9 +195,12 @@ export function ProductManager({ role }: { role: Role }) {
             throw categoryError;
           } else {
             categoryId = createdCategory.id;
+            createdCategoryId = createdCategory.id;
             setCategories((current) => [...current, createdCategory]);
           }
         }
+      } else {
+        categoryId = form.category || null;
       }
 
       const values = {
@@ -221,6 +233,23 @@ export function ProductManager({ role }: { role: Role }) {
       resetForm();
       await refresh();
     } catch {
+      if (createdCategoryId) {
+        const { error: cleanupError } = await supabase
+          .from("categories")
+          .delete()
+          .eq("id", createdCategoryId);
+        if (cleanupError) {
+          setError(
+            cleanupError.code === "23503"
+              ? "No se pudo confirmar el guardado; la categoría se conserva porque aún tiene productos."
+              : "No se pudo guardar el producto ni limpiar la categoría vacía.",
+          );
+          return;
+        }
+        setCategories((current) =>
+          current.filter((category) => category.id !== createdCategoryId),
+        );
+      }
       setError("No se pudo guardar el producto. Revisa los datos e inténtalo de nuevo.");
     } finally {
       setSaving(false);
@@ -253,6 +282,14 @@ export function ProductManager({ role }: { role: Role }) {
 
   const visibleProducts = products.filter(
     (product) => showArchived || product.active,
+  );
+  const usedCategoryIds = new Set(
+    products
+      .map((product) => product.category_id)
+      .filter((categoryId): categoryId is string => categoryId !== null),
+  );
+  const selectableCategories = categories.filter((category) =>
+    usedCategoryIds.has(category.id),
   );
   const categoryNames = new Map(
     categories.map((category) => [category.id, category.name]),
@@ -328,19 +365,40 @@ export function ProductManager({ role }: { role: Role }) {
             </label>
             <label className="text-sm font-semibold">
               Categoría
-              <input
-                maxLength={80}
-                list="product-categories"
+              <select
                 value={form.category}
-                onChange={(event) => updateForm("category", event.target.value)}
+                onChange={(event) => {
+                  updateForm("category", event.target.value);
+                  if (event.target.value !== createCategoryOption) {
+                    updateForm("newCategoryName", "");
+                  }
+                }}
+                disabled={loading || saving}
                 className={`mt-2 ${inputClass}`}
-                placeholder="Ej. Carnes"
-              />
-              <datalist id="product-categories">
-                {categories.map((category) => (
-                  <option key={category.id} value={category.name} />
+              >
+                <option value="">Sin categoría</option>
+                {selectableCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
                 ))}
-              </datalist>
+                <option value={createCategoryOption}>
+                  Crear categoría nueva…
+                </option>
+              </select>
+              {form.category === createCategoryOption && (
+                <input
+                  required
+                  maxLength={80}
+                  value={form.newCategoryName}
+                  disabled={saving}
+                  onChange={(event) =>
+                    updateForm("newCategoryName", event.target.value)
+                  }
+                  className={`mt-2 ${inputClass}`}
+                  placeholder="Nombre de la nueva categoría"
+                />
+              )}
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm font-semibold">
