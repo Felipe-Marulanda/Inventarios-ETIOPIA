@@ -1,8 +1,23 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { HistoryDownload } from "@/components/history-download";
 
-export default async function HistoryPage() {
+export default function HistoryPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-md px-5 py-10">
+          Cargando historial…
+        </main>
+      }
+    >
+      <HistoryContent />
+    </Suspense>
+  );
+}
+
+async function HistoryContent() {
   let supabase;
   try {
     supabase = await createServerSupabase();

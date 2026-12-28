@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
@@ -16,11 +17,27 @@ function bogotaTurnDate() {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-export default async function InventoryPage({
-  searchParams,
-}: {
+type InventoryPageProps = {
   searchParams: Promise<{ area?: string | string[] }>;
-}) {
+};
+
+export default function InventoryPage(props: InventoryPageProps) {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-md px-5 py-10">
+          Cargando inventario…
+        </main>
+      }
+    >
+      <InventoryContent {...props} />
+    </Suspense>
+  );
+}
+
+async function InventoryContent({
+  searchParams,
+}: InventoryPageProps) {
   let supabase;
   try {
     supabase = await createServerSupabase();
