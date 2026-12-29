@@ -628,7 +628,7 @@ export function ProductManager({ role }: { role: Role }) {
                               }`
                           : product.minimum == null
                             ? "Sin mínimo"
-                            : `Mínimo ${product.minimum} ${product.unit}`}
+                            : `Mínimo ${product.minimum} ${product.unit === "unidad" && product.minimum !== 1 ? "unidades" : product.unit}`}
                         {product.supplier ? ` · ${product.supplier}` : ""}
                       </p>
                     </div>

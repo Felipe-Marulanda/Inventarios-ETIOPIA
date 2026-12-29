@@ -104,6 +104,7 @@ export function InventoryCard({
     ),
   );
   const [saved, setSaved] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [error, setError] = useState("");
   const [summary, setSummary] = useState("");
   const [nextTurnNote, setNextTurnNote] = useState("");
@@ -144,39 +145,49 @@ export function InventoryCard({
     }));
   }
 
-  async function save(nextAction = action): Promise<boolean> {
+  async function save(
+    nextAction = action,
+    nextQuantity = quantity,
+    nextNovelty = novelty,
+  ): Promise<boolean> {
     if (!product) return false;
     setSaved(false);
+    setSaveFailed(false);
     setError("");
 
-    const parsed = quantity.trim() ? parseQuantity(quantity) : null;
-    try {
-      const response = await fetch("/api/inventory/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId,
-          productId: product.id,
-          quantity: product.measurementType === "scale" ? null : parsed,
-          levelValue:
-            product.measurementType === "scale" && quantity.trim()
-              ? Number(quantity)
-              : null,
-          action: nextAction,
-          novelty,
-        }),
-      });
-      if (!response.ok) {
-        const body = await response.json();
-        throw new Error(body.error || "No se pudo guardar.");
+    const parsed = nextQuantity.trim() ? parseQuantity(nextQuantity) : null;
+    let failure = "No se pudo guardar.";
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const response = await fetch("/api/inventory/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId,
+            productId: product.id,
+            quantity: product.measurementType === "scale" ? null : parsed,
+            levelValue:
+              product.measurementType === "scale" && nextQuantity.trim()
+                ? Number(nextQuantity)
+                : null,
+            action: nextAction,
+            novelty: nextNovelty,
+          }),
+        });
+        if (!response.ok) {
+          const body = await response.json();
+          throw new Error(body.error || "No se pudo guardar.");
+        }
+        setSaved(true);
+        return true;
+      } catch (caught) {
+        failure = caught instanceof Error ? caught.message : "No se pudo guardar.";
+        if (attempt < 3) await new Promise((resolve) => window.setTimeout(resolve, 1000));
       }
-      setSaved(true);
-      return true;
-    } catch (caught) {
-      setError(caught instanceof Error ? `${caught.message} Reintentando…` : "No se pudo guardar. Reintentando…");
-      window.setTimeout(() => void save(nextAction), 3000);
-      return false;
     }
+    setError(failure);
+    setSaveFailed(true);
+    return false;
   }
 
   async function move(delta: number) {
@@ -191,28 +202,33 @@ export function InventoryCard({
     if (nextAction === "Igual") {
       if (product.measurementType === "scale") {
         if (product.previousQuantity === null) return;
+        const nextQuantity = String(product.previousQuantity);
         updateDraft({
-          quantity: String(product.previousQuantity),
+          quantity: nextQuantity,
           action: "Igual",
         });
-        void save("Igual");
+        void save("Igual", nextQuantity);
       } else if (product.previousQuantity !== null) {
+        const nextQuantity = String(product.previousQuantity);
         updateDraft({
-          quantity: String(product.previousQuantity),
+          quantity: nextQuantity,
           action: "Igual",
         });
-        void save("Igual");
+        void save("Igual", nextQuantity);
       }
       return;
     }
     if (nextAction === "No hay") {
-      updateDraft({ quantity: product.measurementType === "scale" ? "" : "0", action: nextAction });
+      const nextQuantity = product.measurementType === "scale" ? "" : "0";
+      updateDraft({ quantity: nextQuantity, action: nextAction });
+      void save(nextAction, nextQuantity);
     } else if (nextAction === "Poco" || nextAction === "Pedir" || nextAction === "Hacer" || nextAction === "Por porcionar") {
       updateDraft({ action: nextAction });
+      void save(nextAction);
     } else {
       updateDraft({ action: nextAction });
+      void save(nextAction);
     }
-    void save(nextAction);
   }
 
   async function copyReport() {
@@ -330,8 +346,12 @@ export function InventoryCard({
                     ? "sin mínimo"
                     : scaleLabels[product.scaleMinimum]
                 }`
-              : `Mínimo de turno · ${product.minimum ?? "sin mínimo"} ${
-                  product.minimum == null ? "" : product.unit
+                : `Mínimo de turno · ${product.minimum ?? "sin mínimo"} ${
+                  product.minimum == null
+                    ? ""
+                    : product.unit === "unidad" && product.minimum !== 1
+                      ? "unidades"
+                      : product.unit
                 }`}
           </p>
           <h1 className="mt-2 text-4xl font-semibold leading-tight">{product.name}</h1>
@@ -343,7 +363,7 @@ export function InventoryCard({
                   type="button"
                   onClick={() => {
                     updateDraft({ quantity: String(index), action: "" });
-                    void save("");
+                    void save("", String(index));
                   }}
                   className={`min-h-14 rounded-xl border px-2 text-sm font-bold ${
                     quantity === String(index)
@@ -372,7 +392,7 @@ export function InventoryCard({
                           ? "Pedir"
                           : "Hay";
                   updateDraft({ quantity: next, action: nextAction });
-                  void save(nextAction);
+                  void save(nextAction, next);
                 }}
                 className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
                 aria-label="Restar"
@@ -417,7 +437,7 @@ export function InventoryCard({
                           ? "Pedir"
                           : "Hay";
                   updateDraft({ quantity: next, action: nextAction });
-                  void save(nextAction);
+                  void save(nextAction, next);
                 }}
                 className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
                 aria-label="Sumar"
@@ -435,7 +455,7 @@ export function InventoryCard({
               ? "Sin dato anterior"
               : product.measurementType === "scale"
                 ? `Último: ${scaleLabels[product.previousQuantity]}`
-                : `Último: ${product.previousQuantity} ${product.unit}`}
+                : `Último: ${product.previousQuantity} ${product.unit === "unidad" && product.previousQuantity !== 1 ? "unidades" : product.unit}`}
           </p>
 
           <div className="mt-5 grid grid-cols-2 gap-3">
@@ -473,23 +493,6 @@ export function InventoryCard({
                 {label}
               </button>
             ))}
-            {false && product.prepared ? (
-              <button
-                type="button"
-                onClick={() => chooseAction("Hacer")}
-                className="min-h-12 rounded-xl border border-[var(--line)] font-bold"
-              >
-                Hacer
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => chooseAction("Por porcionar")}
-                className="min-h-12 rounded-xl border border-[var(--line)] font-bold"
-              >
-                Por porcionar
-              </button>
-            )}
           </div>
         </div>
 
@@ -512,9 +515,20 @@ export function InventoryCard({
             </label>
           </details>
           {error && (
-            <p role="alert" className="text-sm font-semibold text-[var(--danger)]">
-              {error}
-            </p>
+            <div>
+              <p role="alert" className="text-sm font-semibold text-[var(--danger)]">
+                {error}
+              </p>
+              {saveFailed && (
+                <button
+                  type="button"
+                  onClick={() => void save()}
+                  className="mt-2 min-h-11 rounded-xl border border-[var(--line)] px-4 font-bold"
+                >
+                  Reintentar
+                </button>
+              )}
+            </div>
           )}
           <p className="text-sm text-[var(--muted)]">
             Los cambios se guardan al elegir un estado o al salir del campo de novedad.

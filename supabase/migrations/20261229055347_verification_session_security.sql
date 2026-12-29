@@ -1,4 +1,6 @@
-delete from public.admin_server_verifications;
+update public.admin_server_verifications
+set session_id = 'legacy-invalid-' || user_id::text
+where session_id is null;
 
 alter table public.admin_server_verifications
   drop constraint admin_server_verifications_pkey;

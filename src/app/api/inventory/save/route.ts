@@ -148,9 +148,23 @@ export async function POST(request: Request) {
       );
 
     if (saveError) {
+      console.error("inventory.save.upsert_failed", {
+        code: saveError.code,
+        message: saveError.message,
+        details: saveError.details,
+        hint: saveError.hint,
+        sessionId: session.id,
+        productId: product.id,
+        userId: user.id,
+      });
       return NextResponse.json(
-        { error: "No se pudo guardar el producto." },
-        { status: 403 },
+        {
+          error:
+            saveError.code === "42501"
+              ? "No tienes permiso para guardar este producto en el inventario."
+              : "No se pudo guardar el producto. Intenta de nuevo.",
+        },
+        { status: saveError.code === "42501" ? 403 : 500 },
       );
     }
 
