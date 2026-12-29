@@ -1,6 +1,7 @@
 export type InventoryReportEntry = {
   id: string;
   quantity: number | null;
+  levelValue?: number | null;
   quantitySource: string;
   action: string | null;
   entryStatus: string | null;
@@ -11,6 +12,8 @@ export type InventoryReportEntry = {
     category?: string | null;
     categorySortOrder?: number | null;
     minimum?: number | null;
+    measurementType?: "units" | "scale";
+    scaleMinimum?: number | null;
   };
 };
 
@@ -30,7 +33,7 @@ export type InventoryReport = {
 
 type Destination = "Hacer" | "Reponer" | "Porcionar" | "Pedidos";
 
-const knownQuantitySources = new Set(["entered", "carried", "legacy"]);
+const knownQuantitySources = new Set(["entered", "carried", "legacy", "level"]);
 
 function normalized(value: string) {
   return value
@@ -43,6 +46,8 @@ function normalized(value: string) {
 function cleanLine(value: string | null | undefined) {
   return value?.replace(/\s+/g, " ").trim() ?? "";
 }
+
+const scaleLabels = ["Poquito", "Casi medio", "Medio", "Más de medio", "Lleno"];
 
 function areaLabel(area: string) {
   const labels: Record<string, string> = {
@@ -76,6 +81,36 @@ function destinationFor(entry: InventoryReportEntry): Destination | null {
   const category = normalized(entry.productSnapshot.category ?? "");
   const name = normalized(entry.productSnapshot.name ?? "");
   const isPrepared = category === "preparados";
+
+  if (entry.productSnapshot.measurementType === "scale") {
+    if (action === "no hay") {
+      return name === "jamon"
+        ? null
+        : isPrepared
+          ? "Hacer"
+          : "Reponer";
+    }
+    if (
+      entry.quantitySource === "level" &&
+      entry.levelValue !== null &&
+      entry.levelValue !== undefined &&
+      entry.productSnapshot.scaleMinimum != null &&
+      entry.levelValue < entry.productSnapshot.scaleMinimum
+    ) {
+      return name === "jamon"
+        ? null
+        : isPrepared
+          ? "Hacer"
+          : "Pedidos";
+    }
+    if (
+      entry.quantitySource === "level" &&
+      entry.levelValue === 0 &&
+      entry.productSnapshot.scaleMinimum == null
+    ) {
+      return name === "jamon" ? null : "Reponer";
+    }
+  }
 
   if (action === "por porcionar") return "Porcionar";
   if (isPrepared) {
@@ -112,6 +147,10 @@ export function buildInventoryReport(
   session: InventoryReportSession,
   entries: readonly InventoryReportEntry[],
 ): InventoryReport {
+  const inventoryGroups = new Map<
+    string,
+    { sortOrder: number | null; products: string[] }
+  >();
   const orders = new Map<
     string,
     { sortOrder: number | null; products: string[] }
@@ -124,6 +163,42 @@ export function buildInventoryReport(
   const novelties: string[] = [];
 
   for (const entry of entries) {
+    const name = productLabel(entry);
+    const category = cleanLine(entry.productSnapshot.category) || "Otros";
+    let displayValue = "";
+    if (entry.productSnapshot.measurementType === "scale") {
+      if (entry.quantitySource === "level" && entry.levelValue != null) {
+        displayValue = scaleLabels[entry.levelValue] ?? "";
+      } else if (
+        (entry.action ?? entry.entryStatus ?? "").toLocaleLowerCase("es") === "no hay"
+      ) {
+        displayValue = "No hay";
+      }
+    } else if (
+      entry.quantity !== null &&
+      knownQuantitySources.has(entry.quantitySource)
+    ) {
+      displayValue = String(entry.quantity);
+    } else if (
+      (entry.action ?? entry.entryStatus ?? "").toLocaleLowerCase("es") === "no hay"
+    ) {
+      displayValue = "0";
+    }
+    if (displayValue) {
+      const group = inventoryGroups.get(category) ?? {
+        sortOrder: entry.productSnapshot.categorySortOrder ?? null,
+        products: [],
+      };
+      if (
+        group.sortOrder === null &&
+        entry.productSnapshot.categorySortOrder != null
+      ) {
+        group.sortOrder = entry.productSnapshot.categorySortOrder;
+      }
+      group.products.push(`${name}: ${displayValue}`);
+      inventoryGroups.set(category, group);
+    }
+
     const destination = destinationFor(entry);
     if (destination === "Pedidos") {
       const category = cleanLine(entry.productSnapshot.category) || "Otros";
@@ -150,6 +225,28 @@ export function buildInventoryReport(
   }
 
   const sections: { formatted: string[]; plain: string[] }[] = [];
+  if (inventoryGroups.size) {
+    const formatted = ["*INVENTARIO*"];
+    const plain = ["INVENTARIO"];
+    const orderedGroups = [...inventoryGroups.entries()].sort(([a, groupA], [b, groupB]) => {
+      if (a === "Otros") return b === "Otros" ? 0 : 1;
+      if (b === "Otros") return -1;
+      return (
+        (groupA.sortOrder ?? Number.MAX_SAFE_INTEGER) -
+          (groupB.sortOrder ?? Number.MAX_SAFE_INTEGER) ||
+        a.localeCompare(b, "es")
+      );
+    });
+    for (const [category, group] of orderedGroups) {
+      formatted.push("", `*${category}*`);
+      plain.push("", category);
+      for (const product of group.products.sort((a, b) => a.localeCompare(b, "es"))) {
+        formatted.push(`• ${product}`);
+        plain.push(`• ${product}`);
+      }
+    }
+    sections.push({ formatted, plain });
+  }
   if (orders.size) {
     const formatted = ["*🛒 PEDIDOS*"];
     const plain = ["🛒 PEDIDOS"];

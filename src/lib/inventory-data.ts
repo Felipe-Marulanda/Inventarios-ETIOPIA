@@ -2,7 +2,7 @@ import type { createServerSupabase } from "@/lib/supabase/server";
 
 type ServerSupabase = Awaited<ReturnType<typeof createServerSupabase>>;
 
-const knownQuantitySources = ["entered", "carried", "legacy"] as const;
+const knownQuantitySources = ["entered", "carried", "legacy", "level"] as const;
 
 export function inventoryCategoryKey(area: string, category: string) {
   return `${area}\u0000${category}`;
@@ -139,7 +139,7 @@ export async function loadLatestInventoryQuantities(
   const { data, error } = await supabase
     .from("inventory_entries")
     .select(
-      "product_id,quantity,inventory_sessions!inner(id,area,status,closed_at)",
+      "product_id,quantity,level_value,quantity_source,inventory_sessions!inner(id,area,status,closed_at)",
     )
     .in("product_id", [...productIds])
     .in("quantity_source", [...knownQuantitySources])
@@ -157,12 +157,12 @@ export async function loadLatestInventoryQuantities(
   if (error) throw new Error("No se pudo consultar la cantidad del último cierre.");
 
   for (const entry of data ?? []) {
-    if (
-      entry.product_id &&
-      entry.quantity !== null &&
-      !quantities.has(entry.product_id)
-    ) {
-      quantities.set(entry.product_id, entry.quantity);
+    if (entry.product_id && !quantities.has(entry.product_id)) {
+      if (entry.quantity_source === "level" && entry.level_value !== null) {
+        quantities.set(entry.product_id, entry.level_value);
+      } else if (entry.quantity !== null) {
+        quantities.set(entry.product_id, entry.quantity);
+      }
     }
   }
   return quantities;

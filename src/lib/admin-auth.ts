@@ -64,5 +64,39 @@ export async function requireAdminAal2() {
     };
   }
 
+  const { data: verification, error: verificationError } = await supabase
+    .from("admin_server_verifications")
+    .select("expires_at")
+    .eq("user_id", user.id)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (verificationError) {
+    return {
+      ok: false as const,
+      status: 503,
+      error: "No se pudo validar la sesión de administración.",
+    };
+  }
+  if (!verification) {
+    return {
+      ok: false as const,
+      status: 403,
+      error: "Confirma el código de verificación para continuar.",
+    };
+  }
+
+  const { data: lockState } = await supabase
+    .from("admin_verification_state")
+    .select("locked_at")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (lockState?.locked_at) {
+    return {
+      ok: false as const,
+      status: 423,
+      error: "La cuenta está bloqueada. Usa el código enviado al correo del administrador.",
+    };
+  }
+
   return { ok: true as const, supabase, userId: user.id };
 }

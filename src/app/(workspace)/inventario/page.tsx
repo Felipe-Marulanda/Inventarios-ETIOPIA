@@ -96,7 +96,7 @@ async function InventoryContent({
       .order("sort_order"),
     supabase
       .from("products")
-      .select("id,name,minimum,unit,category_id,supplier,order_name,sort_order")
+      .select("id,name,minimum,unit,measurement_type,scale_minimum,category_id,supplier,order_name,sort_order")
       .eq("area", area)
       .eq("active", true)
       .order("sort_order"),
@@ -147,6 +147,8 @@ async function InventoryContent({
       category: mappedCategories.get(product.category_id) ?? "General",
       minimum: product.minimum,
       unit: product.unit,
+      measurementType: product.measurement_type ?? "units",
+      scaleMinimum: product.scale_minimum,
       supplier: product.supplier,
       orderName: product.order_name,
       previousQuantity: latestQuantities.get(product.id) ?? null,
@@ -199,7 +201,7 @@ async function InventoryContent({
 
   const { data: savedEntries, error: savedEntriesError } = await supabase
     .from("inventory_entries")
-    .select("product_id,quantity,quantity_source,entry_status,action,novelty")
+    .select("product_id,quantity,level_value,quantity_source,entry_status,action,novelty")
     .eq("session_id", sessionId);
   if (savedEntriesError) {
     return (
@@ -216,6 +218,7 @@ async function InventoryContent({
     if (!entry.product_id) continue;
     initialEntries[entry.product_id] = {
       quantity: entry.quantity,
+      levelValue: entry.level_value,
       quantitySource: entry.quantity_source,
       entryStatus: entry.entry_status,
       action: entry.action,

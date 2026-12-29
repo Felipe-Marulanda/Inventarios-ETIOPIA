@@ -101,6 +101,13 @@ select is(
 );
 
 reset role;
+insert into public.admin_server_verifications(user_id, expires_at)
+values (
+  '10000000-0000-0000-0000-000000000003',
+  clock_timestamp() + interval '1 hour'
+)
+on conflict (user_id) do update
+set expires_at = excluded.expires_at;
 select set_config(
   'request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2","aud":"authenticated"}',

@@ -138,7 +138,7 @@ async function HistoryContent() {
     supabase
       .from("inventory_entries")
       .select(
-        "session_id,id,product_id,quantity,quantity_source,entry_status,action,novelty,product_snapshot,updated_at",
+        "session_id,id,product_id,quantity,level_value,quantity_source,entry_status,action,novelty,product_snapshot,updated_at",
       )
       .in("session_id", sessionIds),
     supabase
@@ -239,6 +239,7 @@ async function HistoryContent() {
                 return {
                   id: entry.id,
                   quantity: entry.quantity,
+                  levelValue: entry.level_value,
                   quantitySource: entry.quantity_source,
                   action: entry.action,
                   entryStatus: entry.entry_status,
@@ -249,6 +250,12 @@ async function HistoryContent() {
                     category: categoryInfo.category,
                     categorySortOrder: categoryInfo.categorySortOrder,
                     minimum: optionalNumber(snapshot.minimum),
+                    measurementType:
+                      snapshot.measurementType === "scale" ? "scale" : "units",
+                    scaleMinimum:
+                      typeof snapshot.scaleMinimum === "number"
+                        ? snapshot.scaleMinimum
+                        : null,
                   },
                 };
               },

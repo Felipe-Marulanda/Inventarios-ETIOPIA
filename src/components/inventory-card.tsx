@@ -15,6 +15,8 @@ export type InventoryProduct = {
   category: string;
   minimum: number | null;
   unit: string;
+  measurementType: "units" | "scale";
+  scaleMinimum: number | null;
   supplier: string | null;
   orderName: string | null;
   previousQuantity: number | null;
@@ -23,6 +25,7 @@ export type InventoryProduct = {
 
 export type SavedInventoryEntry = {
   quantity: number | null;
+  levelValue?: number | null;
   quantitySource: string;
   entryStatus: string;
   action: string | null;
@@ -51,19 +54,20 @@ const actionLabels = [
   "Hacer",
   "Por porcionar",
 ];
+const scaleLabels = ["Poquito", "Casi medio", "Medio", "Más de medio", "Lleno"];
 const emptyDraft: InventoryDraft = {
   quantity: "",
-  action: "Igual",
+  action: "",
   novelty: "",
 };
 
 function draftFromEntry(entry?: SavedInventoryEntry): InventoryDraft {
-  const actionValue = (entry?.action ?? entry?.entryStatus ?? "Igual").trim();
+  const actionValue = (entry?.action ?? entry?.entryStatus ?? "").trim();
   const action =
     actionLabels.find(
       (label) =>
         label.toLocaleLowerCase("es") === actionValue.toLocaleLowerCase("es"),
-    ) ?? "Igual";
+    ) ?? "";
   const hasVisibleQuantity =
     entry?.quantity !== null &&
     entry?.quantity !== undefined &&
@@ -72,7 +76,11 @@ function draftFromEntry(entry?: SavedInventoryEntry): InventoryDraft {
     entry.quantitySource !== "none";
 
   return {
-    quantity: hasVisibleQuantity ? String(entry.quantity) : "",
+    quantity: entry?.quantitySource === "level" && entry.levelValue != null
+      ? String(entry.levelValue)
+      : hasVisibleQuantity
+        ? String(entry.quantity)
+        : "",
     action,
     novelty: entry?.novelty ?? "",
   };
@@ -149,7 +157,11 @@ export function InventoryCard({
         body: JSON.stringify({
           sessionId,
           productId: product.id,
-          quantity: parsed,
+          quantity: product.measurementType === "scale" ? null : parsed,
+          levelValue:
+            product.measurementType === "scale" && quantity.trim()
+              ? Number(quantity)
+              : null,
           action: nextAction,
           novelty,
         }),
@@ -161,13 +173,14 @@ export function InventoryCard({
       setSaved(true);
       return true;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "No se pudo guardar.");
+      setError(caught instanceof Error ? `${caught.message} Reintentando…` : "No se pudo guardar. Reintentando…");
+      window.setTimeout(() => void save(nextAction), 3000);
       return false;
     }
   }
 
   async function move(delta: number) {
-    if (!(await save())) return;
+    void save();
     const next = Math.max(0, Math.min(products.length - 1, index + delta));
     setIndexState(next);
     localStorage.setItem(indexKey, String(next));
@@ -175,7 +188,30 @@ export function InventoryCard({
   }
 
   function chooseAction(nextAction: string) {
-    updateDraft({ action: nextAction });
+    if (nextAction === "Igual") {
+      if (product.measurementType === "scale") {
+        if (product.previousQuantity === null) return;
+        updateDraft({
+          quantity: String(product.previousQuantity),
+          action: "Igual",
+        });
+        void save("Igual");
+      } else if (product.previousQuantity !== null) {
+        updateDraft({
+          quantity: String(product.previousQuantity),
+          action: "Igual",
+        });
+        void save("Igual");
+      }
+      return;
+    }
+    if (nextAction === "No hay") {
+      updateDraft({ quantity: product.measurementType === "scale" ? "" : "0", action: nextAction });
+    } else if (nextAction === "Poco" || nextAction === "Pedir" || nextAction === "Hacer" || nextAction === "Por porcionar") {
+      updateDraft({ action: nextAction });
+    } else {
+      updateDraft({ action: nextAction });
+    }
     void save(nextAction);
   }
 
@@ -278,68 +314,157 @@ export function InventoryCard({
         </div>
       </header>
 
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--control)]" aria-label="Progreso del inventario">
+        <div
+          className="h-full rounded-full bg-[var(--brand)] transition-[width] duration-150"
+          style={{ width: `${products.length ? ((index + 1) / products.length) * 100 : 0}%` }}
+        />
+      </div>
+
       <section className="mt-5 grid min-w-0 flex-1 gap-7 rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[0_2px_12px_rgba(41,41,35,0.05)] md:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)] md:gap-10 md:p-8">
         <div className="min-w-0">
           <p className="text-sm text-[var(--muted)]">
-            Mínimo de turno · {product.minimum ?? "sin mínimo"}{" "}
-            {product.minimum == null ? "" : product.unit}
+            {product.measurementType === "scale"
+              ? `Mínimo de turno · ${
+                  product.scaleMinimum == null
+                    ? "sin mínimo"
+                    : scaleLabels[product.scaleMinimum]
+                }`
+              : `Mínimo de turno · ${product.minimum ?? "sin mínimo"} ${
+                  product.minimum == null ? "" : product.unit
+                }`}
           </p>
           <h1 className="mt-2 text-4xl font-semibold leading-tight">{product.name}</h1>
-
-          <div className="mt-6 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() =>
-                updateDraft({
-                  quantity: String(Math.max(0, parseQuantity(quantity) - 0.5)),
-                })
-              }
-              className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
-              aria-label="Restar"
-            >
-              −
-            </button>
-            <input
-              value={quantity}
-              inputMode="decimal"
-              placeholder="Cantidad"
-              onChange={(event) =>
-                updateDraft({ quantity: event.target.value })
-              }
-              className="h-16 min-w-0 flex-1 rounded-2xl border-2 border-[var(--brand)] bg-[var(--control)] px-3 text-center text-3xl font-bold"
-              aria-label="Cantidad"
-              aria-describedby="previous-quantity"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                updateDraft({
-                  quantity: String(parseQuantity(quantity) + 0.5),
-                })
-              }
-              className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
-              aria-label="Sumar"
-            >
-              +
-            </button>
-          </div>
+          {product.measurementType === "scale" ? (
+            <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Niveles de capacidad">
+              {scaleLabels.map((label, index) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    updateDraft({ quantity: String(index), action: "" });
+                    void save("");
+                  }}
+                  className={`min-h-14 rounded-xl border px-2 text-sm font-bold ${
+                    quantity === String(index)
+                      ? "border-[var(--brand)] bg-[#e5eee5] text-[var(--brand-dark)]"
+                      : "border-[var(--line)] bg-[var(--surface)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = String(Math.max(0, parseQuantity(quantity) - 0.5));
+                  updateDraft({ quantity: next });
+                  const parsed = parseQuantity(next);
+                  const nextAction =
+                    parsed === 0
+                      ? "No hay"
+                      : product.prepared && product.minimum != null && parsed < product.minimum
+                        ? "Hacer"
+                        : product.minimum != null && parsed < product.minimum
+                          ? "Pedir"
+                          : "Hay";
+                  updateDraft({ quantity: next, action: nextAction });
+                  void save(nextAction);
+                }}
+                className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
+                aria-label="Restar"
+              >
+                −
+              </button>
+              <input
+                value={quantity}
+                inputMode="decimal"
+                placeholder="Cantidad"
+                onChange={(event) => {
+                  const next = event.target.value;
+                  const parsed = parseQuantity(next);
+                  const nextAction =
+                    next.trim() === ""
+                      ? ""
+                      : parsed === 0
+                        ? "No hay"
+                        : product.prepared && product.minimum != null && parsed < product.minimum
+                          ? "Hacer"
+                          : product.minimum != null && parsed < product.minimum
+                            ? "Pedir"
+                            : "Hay";
+                  updateDraft({ quantity: next, action: nextAction });
+                }}
+                onBlur={() => void save()}
+                className="h-16 min-w-0 flex-1 rounded-2xl border-2 border-[var(--brand)] bg-[var(--control)] px-3 text-center text-3xl font-bold"
+                aria-label="Cantidad"
+                aria-describedby="previous-quantity"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const next = String(parseQuantity(quantity) + 0.5);
+                  const parsed = parseQuantity(next);
+                  const nextAction =
+                    parsed === 0
+                      ? "No hay"
+                      : product.prepared && product.minimum != null && parsed < product.minimum
+                        ? "Hacer"
+                        : product.minimum != null && parsed < product.minimum
+                          ? "Pedir"
+                          : "Hay";
+                  updateDraft({ quantity: next, action: nextAction });
+                  void save(nextAction);
+                }}
+                className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--line)] text-3xl font-bold"
+                aria-label="Sumar"
+              >
+                +
+              </button>
+            </div>
+          )}
 
           <p
             id="previous-quantity"
             className="mt-2 text-sm text-[var(--muted)]"
           >
             {product.previousQuantity === null
-              ? "Sin cantidad previa. Si dejas el campo vacío y marcas Igual, quedará sin cantidad."
-              : `Último cierre: ${product.previousQuantity} ${product.unit}. Si dejas el campo vacío y marcas Igual, se conservará esta cantidad.`}
+              ? "Sin dato anterior"
+              : product.measurementType === "scale"
+                ? `Último: ${scaleLabels[product.previousQuantity]}`
+                : `Último: ${product.previousQuantity} ${product.unit}`}
           </p>
 
           <div className="mt-5 grid grid-cols-2 gap-3">
-            {["Igual", "Hay", "Poco", "No hay", "Pedir"].map((label) => (
+            {[
+              "Igual",
+              ...(product.measurementType === "units" ? ["Hay", "Poco"] : []),
+              "No hay",
+              "Pedir",
+              ...(product.measurementType === "units" && product.prepared
+                ? ["Hacer"]
+                : product.measurementType === "units"
+                  ? ["Por porcionar"]
+                  : product.prepared
+                    ? ["Hacer"]
+                    : []),
+            ].filter((label) =>
+              !(product.name === "Jamón" && label === "Pedir"),
+            ).map((label) => (
               <button
                 key={label}
                 type="button"
+                disabled={label === "Igual" && product.previousQuantity === null}
                 onClick={() => chooseAction(label)}
-                className={`min-h-12 rounded-xl border px-3 font-bold ${
+                title={
+                  label === "Igual" && product.previousQuantity === null
+                    ? "No hay dato anterior"
+                    : undefined
+                }
+                className={`min-h-12 rounded-xl border px-3 font-bold disabled:cursor-not-allowed disabled:opacity-40 ${
                   action === label
                     ? "border-[var(--brand)] bg-[#e5eee5] text-[var(--brand-dark)]"
                     : "border-[var(--line)] bg-[var(--surface)]"
@@ -348,7 +473,7 @@ export function InventoryCard({
                 {label}
               </button>
             ))}
-            {product.prepared ? (
+            {false && product.prepared ? (
               <button
                 type="button"
                 onClick={() => chooseAction("Hacer")}
@@ -369,8 +494,11 @@ export function InventoryCard({
         </div>
 
         <div className="flex min-w-0 flex-col justify-between gap-4">
-          <label className="block text-sm font-semibold">
-            Novedad
+          <details className="rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+            <summary className="min-h-12 cursor-pointer px-4 py-3 font-bold">
+              Agregar novedad
+            </summary>
+            <label className="block px-4 pb-4 text-sm font-semibold">
             <textarea
               value={novelty}
               onChange={(event) =>
@@ -381,7 +509,8 @@ export function InventoryCard({
               className="mt-2 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--control)] px-4 py-3"
               placeholder="Dañado, vencido o novedad"
             />
-          </label>
+            </label>
+          </details>
           {error && (
             <p role="alert" className="text-sm font-semibold text-[var(--danger)]">
               {error}
@@ -449,7 +578,7 @@ export function InventoryCard({
         </section>
       )}
 
-      <footer className="mt-4 grid grid-cols-[1fr_1fr] gap-3">
+      <footer className="sticky bottom-0 z-10 mt-4 grid grid-cols-[1fr_1fr] gap-3 border-t border-[var(--line)] bg-[var(--surface)] py-3">
         <button
           type="button"
           disabled={index === 0}

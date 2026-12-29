@@ -34,6 +34,45 @@ function entry(
 }
 
 describe("buildInventoryReport classification", () => {
+  it("shows capacity levels and applies scale minimum rules", () => {
+    const report = buildInventoryReport(session, [
+      entry("Miel", {
+        quantitySource: "level",
+        levelValue: 2,
+        productSnapshot: {
+          name: "Miel",
+          category: "Paquetes",
+          measurementType: "scale",
+          scaleMinimum: 3,
+        },
+      }),
+      entry("Guiso/ahogado", {
+        quantitySource: "level",
+        levelValue: 1,
+        productSnapshot: {
+          name: "Guiso/ahogado",
+          category: "Preparados",
+          measurementType: "scale",
+          scaleMinimum: 2,
+        },
+      }),
+      entry("Jamón", {
+        quantitySource: "level",
+        levelValue: 0,
+        productSnapshot: {
+          name: "Jamón",
+          category: "Paquetes",
+          measurementType: "scale",
+          scaleMinimum: null,
+        },
+      }),
+    ]);
+
+    expect(report.message).toContain("• Miel: Medio");
+    expect(report.message).toContain("• Guiso/ahogado: Casi medio");
+    expect(report.message).toContain("• Jamón: Poquito");
+    expect(report.message).not.toContain("*Pedidos*\n• Jamón");
+  });
   it("keeps porcionar out of orders even when its count is zero", () => {
     const report = buildInventoryReport(session, [
       entry("Chorizo", {
@@ -69,7 +108,7 @@ describe("buildInventoryReport classification", () => {
 
     expect(report.message).toContain("*Hacer*\n• Guiso");
     expect(report.message).toContain("*Reponer*\n• Salsa");
-    expect(report.message).not.toContain("• Arroz");
+    expect(report.message).toContain("• Arroz: 0");
     expect(report.message).not.toContain("*🛒 PEDIDOS*");
   });
 
@@ -87,7 +126,7 @@ describe("buildInventoryReport classification", () => {
     expect(report.message).toContain("• Leche");
     expect(report.message).toContain("• Tomate");
     expect(report.message).toContain("*Reponer*\n• Cebolla");
-    expect(report.message.match(/• Cebolla/g)).toHaveLength(1);
+    expect(report.message).toContain("*Reponer*\n• Cebolla");
   });
 
   it("uses only known written, carried, or nonzero legacy counts for thresholds", () => {
@@ -186,6 +225,11 @@ describe("buildInventoryReport formatting", () => {
       [
         "*INVENTARIO COCINA – 28/12/2026*",
         "_Ana · 15:30_",
+        "",
+        "*INVENTARIO*",
+        "",
+        "*Preparados*",
+        "• Guiso/ahogado: 0",
         "",
         "*🛒 PEDIDOS*",
         "",

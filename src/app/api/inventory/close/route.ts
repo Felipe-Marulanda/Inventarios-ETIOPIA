@@ -90,7 +90,7 @@ export async function POST(request: Request) {
       supabase
         .from("inventory_entries")
         .select(
-          "id,product_id,quantity,quantity_source,action,entry_status,novelty,product_snapshot",
+          "id,product_id,quantity,level_value,quantity_source,action,entry_status,novelty,product_snapshot",
         )
         .eq("session_id", session.id),
       supabase
@@ -130,6 +130,7 @@ export async function POST(request: Request) {
         return {
           id: entry.id,
           quantity: entry.quantity,
+          levelValue: entry.level_value,
           quantitySource: entry.quantity_source,
           action: entry.action,
           entryStatus: entry.entry_status,
@@ -140,6 +141,12 @@ export async function POST(request: Request) {
             category: categoryInfo.category,
             categorySortOrder: categoryInfo.categorySortOrder,
             minimum: optionalNumber(snapshot.minimum),
+            measurementType:
+              snapshot.measurementType === "scale" ? "scale" : "units",
+            scaleMinimum:
+              typeof snapshot.scaleMinimum === "number"
+                ? snapshot.scaleMinimum
+                : null,
           },
         };
       },

@@ -10,7 +10,9 @@ const schema = z.object({
   sessionId: z.string().uuid(),
   productId: z.string().uuid(),
   quantity: z.number().finite().min(0).max(1_000_000).nullable(),
+  levelValue: z.number().int().min(0).max(4).nullable().optional(),
   action: z.enum([
+    "",
     "Igual",
     "Hay",
     "Poco",
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
 
     const { data: product, error: productError } = await supabase
       .from("products")
-      .select("id,name,area,minimum,unit,order_name,category_id")
+      .select("id,name,area,minimum,unit,measurement_type,scale_minimum,order_name,category_id")
       .eq("id", parsed.data.productId)
       .eq("area", session.area)
       .maybeSingle();
@@ -101,11 +103,22 @@ export async function POST(request: Request) {
       session.area,
       [product.id],
     );
-    const { quantity, quantitySource } = resolveInventoryQuantity(
-      parsed.data.quantity,
-      parsed.data.action,
-      previousQuantities.get(product.id),
-    );
+    const scaleMode = product.measurement_type === "scale";
+    const resolved = scaleMode
+      ? parsed.data.levelValue !== null &&
+        parsed.data.levelValue !== undefined
+        ? { quantity: null, levelValue: parsed.data.levelValue, quantitySource: "level" as const }
+        : parsed.data.action === "Igual" && previousQuantities.get(product.id) !== undefined
+          ? { quantity: null, levelValue: previousQuantities.get(product.id), quantitySource: "level" as const }
+          : { quantity: null, levelValue: null, quantitySource: "none" as const }
+      : (() => {
+          const result = resolveInventoryQuantity(
+            parsed.data.quantity,
+            parsed.data.action,
+            previousQuantities.get(product.id),
+          );
+          return { ...result, levelValue: null };
+        })();
 
     const { error: saveError } = await supabase
       .from("inventory_entries")
@@ -121,9 +134,12 @@ export async function POST(request: Request) {
             categoryCaptured: true,
             minimum: product.minimum,
             unit: product.unit,
+            measurementType: product.measurement_type,
+            scaleMinimum: product.scale_minimum,
           },
-          quantity,
-          quantity_source: quantitySource,
+          quantity: resolved.quantity,
+          level_value: resolved.levelValue,
+          quantity_source: resolved.quantitySource,
           entry_status: parsed.data.action,
           action: parsed.data.action,
           novelty: parsed.data.novelty ?? null,

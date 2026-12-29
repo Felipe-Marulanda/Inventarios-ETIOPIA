@@ -23,6 +23,10 @@ Configura `.env.local` con:
 - `NEXT_PUBLIC_SUPABASE_URL`: URL del proyecto Supabase.
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: clave publicable del proyecto.
 - `SUPABASE_SECRET_KEY`: clave secreta, solo en servidor. Nunca la prefije con `NEXT_PUBLIC_`.
+- `RESEND_API_KEY`: clave API de Resend, solo en servidor.
+- `RESEND_FROM_EMAIL`: remitente verificado en Resend, por ejemplo `Inventarios Etiopia <inventarios@tu-dominio.com>`.
+
+Configura `RESEND_API_KEY` y `RESEND_FROM_EMAIL` en Vercel Production y Preview. En desarrollo, agrégalas a `.env.local`.
 
 Los archivos `.env*` estan excluidos de Git. No copie contrasenas ni claves en codigo o migraciones.
 
@@ -59,10 +63,34 @@ npx supabase test db
 
 `npx supabase test db` ejecuta las pruebas RLS contra la base local; inicia primero el stack con `npx supabase start`. Las migraciones habilitan RLS en todas las tablas, separan permisos por rol y area, exigen AAL2 para privilegios administrativos y conservan los diez inventarios cerrados mas recientes por area.
 
+## Desbloqueo manual si falla el correo
+
+En Supabase SQL Editor, ejecuta:
+
+```sql
+update public.admin_verification_state
+set
+  failed_attempts = 0,
+  locked_at = null,
+  unlock_code_hash = null,
+  unlock_code_attempts = 0,
+  unlock_code_expires_at = null,
+  resend_count = 0,
+  resend_window_started_at = null,
+  updated_at = now()
+where user_id = (
+  select id
+  from auth.users
+  where email = 'juan.castro.felipe.2004@gmail.com'
+);
+```
+
+Luego vuelve a iniciar sesión y confirma el código de autenticación.
+
 ## Despliegue en Vercel
 
 1. Importa este repositorio en Vercel.
-2. Configura las tres variables de entorno del proyecto.
+2. Configura las cinco variables de entorno del proyecto.
 3. Selecciona Node.js compatible y despliega.
 4. En Supabase, agrega el dominio de Vercel a los redirect URLs.
 
@@ -73,6 +101,6 @@ No publiques secretos ni crees archivos `.env.local` dentro del repositorio.
 1. En Supabase, abre el proyecto y ejecuta las migraciones de `supabase/migrations` en el SQL Editor, en orden por fecha.
 2. En Supabase, crea el usuario administrador en Authentication y asigna su UUID al rol `admin` en `profiles`.
 3. En Vercel, importa `Felipe-Marulanda/Inventarios-ETIOPIA` desde GitHub.
-4. En Vercel, configura `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y `SUPABASE_SECRET_KEY` como variables de entorno.
+4. En Vercel, configura `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY` y `RESEND_FROM_EMAIL` como variables de entorno.
 5. En Supabase, agrega el dominio generado por Vercel a Site URL y Redirect URLs.
 6. Desplegar desde Vercel activara un nuevo despliegue cada vez que se haga push a `main`.

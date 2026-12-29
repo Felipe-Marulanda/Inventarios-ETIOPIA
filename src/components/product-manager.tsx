@@ -13,6 +13,8 @@ type Product = {
   supplier: string | null;
   unit: string;
   minimum: number | null;
+  measurement_type: "units" | "scale";
+  scale_minimum: number | null;
   order_name: string | null;
   sort_order: number;
   active: boolean;
@@ -26,6 +28,8 @@ type ProductForm = {
   newSupplierName: string;
   unit: string;
   minimum: string;
+  measurementType: "units" | "scale";
+  scaleMinimum: string;
   orderName: string;
 };
 
@@ -44,6 +48,8 @@ const emptyForm: ProductForm = {
   newSupplierName: "",
   unit: "unidad",
   minimum: "",
+  measurementType: "units",
+  scaleMinimum: "",
   orderName: "",
 };
 const inputClass =
@@ -74,7 +80,7 @@ export function ProductManager({ role }: { role: Role }) {
       supabase
         .from("products")
         .select(
-          "id,area,category_id,name,supplier,unit,minimum,order_name,sort_order,active",
+          "id,area,category_id,name,supplier,unit,minimum,measurement_type,scale_minimum,order_name,sort_order,active",
         )
         .eq("area", area)
         .order("sort_order")
@@ -141,6 +147,8 @@ export function ProductManager({ role }: { role: Role }) {
       newSupplierName: "",
       unit: product.unit,
       minimum: product.minimum?.toString() ?? "",
+      measurementType: product.measurement_type ?? "units",
+      scaleMinimum: product.scale_minimum?.toString() ?? "",
       orderName: product.order_name ?? "",
     });
     setSaved("");
@@ -224,8 +232,17 @@ export function ProductManager({ role }: { role: Role }) {
             ? form.newSupplierName
             : form.supplier
           ).trim() || null,
-        unit: form.unit.trim() || "unidad",
-        minimum: form.minimum === "" ? null : Number(form.minimum),
+            unit: form.measurementType === "scale"
+              ? "escala"
+              : form.unit.trim() || "unidad",
+            minimum: form.measurementType === "units"
+              ? form.minimum === "" ? null : Number(form.minimum)
+              : null,
+            measurement_type: form.measurementType,
+            scale_minimum:
+              form.measurementType === "scale" && form.scaleMinimum !== ""
+                ? Number(form.scaleMinimum)
+                : null,
         order_name: form.orderName.trim() || null,
       };
       const result = editingId
@@ -285,13 +302,13 @@ export function ProductManager({ role }: { role: Role }) {
       setError(
         active
           ? "No se pudo restaurar el producto."
-          : "No se pudo archivar el producto.",
+          : "No se pudo eliminar el producto.",
       );
       setPendingId("");
       return;
     }
 
-    setSaved(active ? "Producto restaurado." : "Producto archivado.");
+    setSaved(active ? "Producto restaurado." : "Producto eliminado.");
     await refresh();
     setPendingId("");
   }
@@ -423,31 +440,69 @@ export function ProductManager({ role }: { role: Role }) {
                 />
               )}
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <label className="text-sm font-semibold">
+              Tipo de cantidad
+              <select
+                value={form.measurementType}
+                onChange={(event) =>
+                  updateForm(
+                    "measurementType",
+                    event.target.value as "units" | "scale",
+                  )
+                }
+                className={`mt-2 ${inputClass}`}
+              >
+                <option value="units">Unidades</option>
+                <option value="scale">Escala de capacidad</option>
+              </select>
+            </label>
+            {form.measurementType === "scale" ? (
               <label className="text-sm font-semibold">
-                Unidad
-                <input
-                  required
-                  maxLength={40}
-                  value={form.unit}
-                  onChange={(event) => updateForm("unit", event.target.value)}
-                  className={`mt-2 ${inputClass}`}
-                />
-              </label>
-              <label className="text-sm font-semibold">
-                Mínimo
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={form.minimum}
+                Mínimo (opcional)
+                <select
+                  value={form.scaleMinimum}
                   onChange={(event) =>
-                    updateForm("minimum", event.target.value)
+                    updateForm("scaleMinimum", event.target.value)
                   }
                   className={`mt-2 ${inputClass}`}
-                />
+                >
+                  <option value="">Sin mínimo</option>
+                  {["Poquito", "Casi medio", "Medio", "Más de medio", "Lleno"].map(
+                    (level, index) => (
+                      <option key={level} value={String(index)}>
+                        {level}
+                      </option>
+                    ),
+                  )}
+                </select>
               </label>
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-sm font-semibold">
+                  Unidad
+                  <input
+                    required
+                    maxLength={40}
+                    value={form.unit}
+                    onChange={(event) => updateForm("unit", event.target.value)}
+                    className={`mt-2 ${inputClass}`}
+                  />
+                </label>
+                <label className="text-sm font-semibold">
+                  Mínimo
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.minimum}
+                    onChange={(event) =>
+                      updateForm("minimum", event.target.value)
+                    }
+                    className={`mt-2 ${inputClass}`}
+                  />
+                </label>
+              </div>
+            )}
             <label className="text-sm font-semibold">
               Proveedor
               <select
@@ -563,9 +618,17 @@ export function ProductManager({ role }: { role: Role }) {
                         {product.name}
                       </h3>
                       <p className="mt-2 text-sm text-[var(--muted)]">
-                        {product.minimum == null
-                          ? "Sin mínimo"
-                          : `Mínimo ${product.minimum} ${product.unit}`}
+                        {product.measurement_type === "scale"
+                          ? product.scale_minimum == null
+                            ? "Escala · Sin mínimo"
+                            : `Escala · Mínimo ${
+                                ["Poquito", "Casi medio", "Medio", "Más de medio", "Lleno"][
+                                  product.scale_minimum
+                                ]
+                              }`
+                          : product.minimum == null
+                            ? "Sin mínimo"
+                            : `Mínimo ${product.minimum} ${product.unit}`}
                         {product.supplier ? ` · ${product.supplier}` : ""}
                       </p>
                     </div>
@@ -591,7 +654,7 @@ export function ProductManager({ role }: { role: Role }) {
                       onClick={() => {
                         if (
                           product.active &&
-                          !window.confirm(`¿Archivar ${product.name}?`)
+                          !window.confirm(`¿Eliminar ${product.name}?`)
                         ) {
                           return;
                         }
@@ -602,7 +665,7 @@ export function ProductManager({ role }: { role: Role }) {
                       {pendingId === product.id
                         ? "Guardando…"
                         : product.active
-                          ? "Archivar"
+                          ? "Eliminar"
                           : "Restaurar"}
                     </button>
                   </div>

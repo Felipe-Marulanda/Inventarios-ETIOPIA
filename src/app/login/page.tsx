@@ -23,6 +23,9 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [unlockCode, setUnlockCode] = useState("");
+  const [unlockRequested, setUnlockRequested] = useState(false);
 
   const destination = useCallback((role: string) => {
     if (role !== "admin" && nextPath?.startsWith("/administracion")) {
@@ -146,10 +149,71 @@ function LoginForm() {
         throw new Error("No se pudo confirmar la verificación en dos pasos.");
       }
 
+      const sessionResponse = await fetch("/api/admin/verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation: "create_session" }),
+      });
+      if (!sessionResponse.ok) {
+        const body = await sessionResponse.json();
+        throw new Error(body.error || "No se pudo validar la sesión.");
+      }
+
       router.replace(destination("admin"));
       router.refresh();
     } catch (caught) {
+      const failureResponse = await fetch("/api/admin/verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation: "failure" }),
+      }).catch(() => null);
+      if (failureResponse?.ok) {
+        const body = await failureResponse.json();
+        if (body.locked) setLocked(true);
+      }
       setError(authErrorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function requestUnlock() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation: "request_unlock" }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setUnlockRequested(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "No se pudo solicitar el código.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verifyUnlock(event: React.FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation: "verify_unlock", code: unlockCode }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setLocked(false);
+      setUnlockRequested(false);
+      setUnlockCode("");
+      setError("Cuenta desbloqueada. Puedes intentar el código de autenticación.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "No se pudo desbloquear.");
     } finally {
       setLoading(false);
     }
@@ -287,6 +351,45 @@ function LoginForm() {
           >
             {error}
           </p>
+        )}
+        {locked && (
+          <div className="mt-4 rounded-2xl border border-[var(--line)] bg-[var(--control)] p-4">
+            <p className="font-bold">Cuenta bloqueada</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              Solo se puede desbloquear con un código enviado al correo del administrador.
+            </p>
+            {!unlockRequested ? (
+              <button
+                type="button"
+                onClick={() => void requestUnlock()}
+                disabled={loading}
+                className="mt-3 min-h-12 w-full rounded-xl border border-[var(--line)] bg-white px-4 font-bold"
+              >
+                Enviar código al correo
+              </button>
+            ) : (
+              <form className="mt-3" onSubmit={verifyUnlock}>
+                <input
+                  value={unlockCode}
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  onChange={(event) =>
+                    setUnlockCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  className="min-h-12 w-full rounded-xl border border-[var(--line)] bg-white px-4 text-center text-xl font-bold tracking-[0.25em]"
+                  aria-label="Código de desbloqueo"
+                />
+                <button
+                  type="submit"
+                  disabled={loading || unlockCode.length !== 6}
+                  className="mt-3 min-h-12 w-full rounded-xl bg-[var(--brand)] px-4 font-bold text-white"
+                >
+                  Desbloquear
+                </button>
+              </form>
+            )}
+          </div>
         )}
         <aside className="flex flex-col justify-end rounded-2xl bg-[var(--control)] p-5 md:min-h-64">
           <p className="font-display text-2xl font-semibold">Un conteo claro, un turno tranquilo.</p>
