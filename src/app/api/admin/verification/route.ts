@@ -1,5 +1,4 @@
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -7,13 +6,16 @@ import { createServerSupabase } from "@/lib/supabase/server";
 
 const ADMIN_EMAIL = "juan.castro.felipe.2004@gmail.com";
 const schema = z.discriminatedUnion("operation", [
-  z.object({ operation: z.literal("failure") }),
   z.object({ operation: z.literal("request_unlock") }),
   z.object({
     operation: z.literal("verify_unlock"),
     code: z.string().regex(/^\d{6}$/),
   }),
-  z.object({ operation: z.literal("create_session") }),
+  z.object({
+    operation: z.literal("verify_mfa"),
+    factorId: z.string().min(1).max(200),
+    code: z.string().regex(/^\d{6}$/),
+  }),
 ]);
 
 function hash(value: string) {
@@ -67,29 +69,6 @@ export async function POST(request: Request) {
     }
 
     const admin = serviceClient();
-    if (parsed.data.operation === "failure") {
-      const { data: state } = await admin
-        .from("admin_verification_state")
-        .select("failed_attempts")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      const failedAttempts = Math.min((state?.failed_attempts ?? 0) + 1, 3);
-      await admin
-        .from("admin_verification_state")
-        .upsert({
-          user_id: user.id,
-          failed_attempts: failedAttempts,
-          locked_at: failedAttempts === 3 ? new Date().toISOString() : null,
-          unlock_code_attempts: 0,
-          updated_at: new Date().toISOString(),
-        });
-      return NextResponse.json({
-        ok: true,
-        failedAttempts,
-        locked: failedAttempts === 3,
-      });
-    }
-
     if (parsed.data.operation === "request_unlock") {
       const { data: state } = await admin
         .from("admin_verification_state")
@@ -213,40 +192,89 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    const { data: assurance } =
-      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (assurance?.currentLevel !== "aal2") {
-      return NextResponse.json(
-        { error: "Confirma primero el código de autenticación." },
-        { status: 403 },
+    if (parsed.data.operation === "verify_mfa") {
+      const { data: lockState } = await admin
+        .from("admin_verification_state")
+        .select("locked_at")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (lockState?.locked_at) {
+        return NextResponse.json(
+          { error: "La cuenta está bloqueada.", locked: true },
+          { status: 423 },
+        );
+      }
+
+      const { data: challenge, error: challengeError } =
+        await supabase.auth.mfa.challenge({
+          factorId: parsed.data.factorId,
+        });
+      if (challengeError) {
+        return NextResponse.json(
+          { error: "No se pudo iniciar la verificación." },
+          { status: 400 },
+        );
+      }
+
+      const { error: verifyError } = await supabase.auth.mfa.verify({
+        factorId: parsed.data.factorId,
+        challengeId: challenge.id,
+        code: parsed.data.code,
+      });
+      if (verifyError) {
+        const { data: counter } = await admin.rpc(
+          "increment_admin_mfa_failure",
+          { p_user_id: user.id },
+        );
+        const result = Array.isArray(counter) ? counter[0] : null;
+        return NextResponse.json(
+          {
+            error: "Código incorrecto.",
+            failedAttempts: result?.failed_attempts ?? 1,
+            locked: result?.locked === true,
+          },
+          { status: result?.locked === true ? 423 : 400 },
+        );
+      }
+
+      const { data: assurance, error: assuranceError } =
+        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError || assurance?.currentLevel !== "aal2") {
+        return NextResponse.json(
+          { error: "No se pudo confirmar el nivel de autenticación." },
+          { status: 403 },
+        );
+      }
+
+      await admin
+        .from("admin_verification_state")
+        .update({
+          failed_attempts: 0,
+          locked_at: null,
+          unlock_code_attempts: 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.id);
+
+      const nonce = randomBytes(32).toString("hex");
+      const nonceHash = hash(nonce);
+      await admin.from("admin_verification_nonces").insert({
+        user_id: user.id,
+        nonce_hash: nonceHash,
+        expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      });
+      const { data: recorded, error: rpcError } = await supabase.rpc(
+        "record_admin_server_verification",
+        { p_nonce: nonce },
       );
+      if (rpcError || recorded !== true) {
+        return NextResponse.json(
+          { error: "No se pudo registrar la sesión verificada." },
+          { status: 403 },
+        );
+      }
+      return NextResponse.json({ ok: true });
     }
-    const nonce = randomBytes(32).toString("hex");
-    const nonceHash = hash(nonce);
-    await admin.from("admin_verification_nonces").insert({
-      user_id: user.id,
-      nonce_hash: nonceHash,
-      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-    });
-    const { data: recorded, error: rpcError } = await supabase.rpc(
-      "record_admin_server_verification",
-      { p_nonce: nonce },
-    );
-    if (rpcError || recorded !== true) {
-      return NextResponse.json(
-        { error: "No se pudo verificar la sesión." },
-        { status: 403 },
-      );
-    }
-    const cookieStore = await cookies();
-    cookieStore.set("admin_verification_nonce", nonce, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 12 * 60 * 60,
-    });
-    return NextResponse.json({ ok: true });
   } catch (caught) {
     if (caught instanceof Error && caught.message === "SUPABASE_SERVER_CONFIG") {
       return NextResponse.json(

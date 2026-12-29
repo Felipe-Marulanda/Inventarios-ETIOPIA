@@ -64,10 +64,32 @@ export async function requireAdminAal2() {
     };
   }
 
+  const { data: claimsResult, error: claimsError } =
+    await supabase.auth.getClaims();
+  if (claimsError || !claimsResult?.claims) {
+    return {
+      ok: false as const,
+      status: 503,
+      error: "No se pudo validar la sesión autenticada.",
+    };
+  }
+  const sessionId =
+    typeof claimsResult.claims.session_id === "string"
+      ? claimsResult.claims.session_id
+      : "";
+  if (!sessionId) {
+    return {
+      ok: false as const,
+      status: 403,
+      error: "La sesión no contiene una identidad verificable.",
+    };
+  }
+
   const { data: verification, error: verificationError } = await supabase
     .from("admin_server_verifications")
     .select("expires_at")
     .eq("user_id", user.id)
+    .eq("session_id", sessionId)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle();
   if (verificationError) {

@@ -1,6 +1,6 @@
 begin;
 
-select plan(7);
+select plan(12);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password,
@@ -112,6 +112,68 @@ select is(
   app.is_admin(),
   false,
   'aal2 solo no habilita administración si la cuenta está bloqueada'
+);
+
+reset role;
+delete from public.admin_verification_state
+where user_id = '40000000-0000-0000-0000-000000000002';
+insert into public.admin_server_verifications(
+  user_id,
+  session_id,
+  expires_at
+) values (
+  '40000000-0000-0000-0000-000000000002',
+  'session-a',
+  clock_timestamp() + interval '1 hour'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"40000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2","session_id":"session-a","aud":"authenticated"}',
+  true
+);
+select set_config('request.jwt.claim.sub', '40000000-0000-0000-0000-000000000002', true);
+set local role authenticated;
+select is(
+  app.is_admin(),
+  true,
+  'la sesión verificada por el servidor puede usar administración'
+);
+
+reset role;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"40000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2","session_id":"session-b","aud":"authenticated"}',
+  true
+);
+select set_config('request.jwt.claim.sub', '40000000-0000-0000-0000-000000000002', true);
+set local role authenticated;
+select is(
+  app.is_admin(),
+  false,
+  'una sesión distinta con aal2 no hereda la verificación'
+);
+
+reset role;
+select is(
+  (select failed_attempts from public.increment_admin_mfa_failure(
+    '40000000-0000-0000-0000-000000000002'
+  )),
+  1,
+  'el primer fallo MFA se cuenta en la base'
+);
+select is(
+  (select failed_attempts from public.increment_admin_mfa_failure(
+    '40000000-0000-0000-0000-000000000002'
+  )),
+  2,
+  'el segundo fallo MFA se cuenta en la base'
+);
+select is(
+  (select failed_attempts from public.increment_admin_mfa_failure(
+    '40000000-0000-0000-0000-000000000002'
+  )),
+  3,
+  'el tercer fallo MFA bloquea y conserva el contador'
 );
 
 select * from finish();

@@ -131,46 +131,24 @@ function LoginForm() {
     setError("");
 
     try {
-      const supabase = createClient();
-      const { data: challenge, error: challengeError } =
-        await supabase.auth.mfa.challenge({ factorId });
-      if (challengeError) throw challengeError;
-
-      const { error: verifyError } = await supabase.auth.mfa.verify({
-        factorId,
-        challengeId: challenge.id,
-        code,
-      });
-      if (verifyError) throw verifyError;
-
-      const { data: assurance, error: assuranceError } =
-        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (assuranceError || assurance.currentLevel !== "aal2") {
-        throw new Error("No se pudo confirmar la verificación en dos pasos.");
-      }
-
       const sessionResponse = await fetch("/api/admin/verification", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ operation: "create_session" }),
+        body: JSON.stringify({
+          operation: "verify_mfa",
+          factorId,
+          code,
+        }),
       });
+      const body = await sessionResponse.json();
       if (!sessionResponse.ok) {
-        const body = await sessionResponse.json();
+        if (body.locked) setLocked(true);
         throw new Error(body.error || "No se pudo validar la sesión.");
       }
 
       router.replace(destination("admin"));
       router.refresh();
     } catch (caught) {
-      const failureResponse = await fetch("/api/admin/verification", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ operation: "failure" }),
-      }).catch(() => null);
-      if (failureResponse?.ok) {
-        const body = await failureResponse.json();
-        if (body.locked) setLocked(true);
-      }
       setError(authErrorMessage(caught));
     } finally {
       setLoading(false);
